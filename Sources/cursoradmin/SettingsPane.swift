@@ -503,6 +503,68 @@ struct PointerGlyph: Shape {
     }
 }
 
+/// Real macOS System Settings icons, loaded at runtime and cached.
+enum SystemSettingsIcons {
+    private static var cache: [SidebarItem: NSImage?] = [:]
+    private static var extensions: [(name: String, path: String)]?
+
+    private static func installedExtensions() -> [(name: String, path: String)] {
+        if let extensions { return extensions }
+        let directory = "/System/Library/ExtensionKit/Extensions"
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        let found = names.filter { $0.hasSuffix(".appex") }.map { name in
+            (name: name.lowercased(), path: directory + "/" + name)
+        }
+        extensions = found
+        return found
+    }
+
+    /// Keywords matched case-insensitively against extension bundle names.
+    private static func keywords(for item: SidebarItem) -> [[String]] {
+        switch item {
+        case .colors: return [["appearance"]]
+        case .advanced: return [["general"]]
+        case .about: return [["about"]]
+        default: return []
+        }
+    }
+
+    /// The system icon for an item, or nil when none is found.
+    static func icon(for item: SidebarItem) -> NSImage? {
+        if let cached = cache[item] { return cached }
+        var image: NSImage?
+        switch item {
+        case .pointer:
+            image = nil
+        case .status:
+            let path = "/System/Applications/Utilities/Activity Monitor.app"
+            if FileManager.default.fileExists(atPath: path) {
+                image = NSWorkspace.shared.icon(forFile: path)
+            }
+        case .about:
+            image = match(keywords(for: .about)) ?? NSApp.applicationIconImage
+        default:
+            image = match(keywords(for: item))
+        }
+        cache[item] = image
+        return image
+    }
+
+    /// First extension whose name contains one of the keyword groups' words,
+    /// preferring names that start with the keyword.
+    private static func match(_ groups: [[String]]) -> NSImage? {
+        let all = installedExtensions()
+        for group in groups {
+            for keyword in group {
+                let candidates = all.filter { $0.name.contains(keyword) }
+                let best = candidates.first { $0.name.hasPrefix(keyword) } ?? candidates.first
+                if let best { return NSWorkspace.shared.icon(forFile: best.path) }
+            }
+        }
+        return nil
+    }
+}
+
 /// Sidebar icon size from System Settings > Appearance > Sidebar icon size.
 enum SidebarIconSize {
     /// NSTableViewDefaultSizeMode: 1 small, 2 medium, 3 large.
@@ -627,12 +689,23 @@ private struct SidebarTileShape: View {
 
     var body: some View {
         if style == .monochromeGlyph {
-            // Plain template-style glyph, like Finder's sidebar. It follows the
-            // row's selection tint through the foreground style when selected.
+            glyph
+                .padding(side * 0.08)
+                .frame(width: side, height: side)
+        } else if style == .colored, item != .pointer, let image = SystemSettingsIcons.icon(for: item) {
+            // Colored mode uses the real System Settings icon.
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: side, height: side)
+        } else if style == .colored, item != .pointer {
+            // Nothing found: fall back to the monochrome glyph.
             glyph
                 .padding(side * 0.08)
                 .frame(width: side, height: side)
         } else {
+            // Pointer keeps its blue tile; the monochrome hero uses the gray tile.
             RoundedRectangle(cornerRadius: side * 0.25, style: .continuous)
                 .fill(tileFill)
                 .frame(width: side, height: side)
@@ -714,10 +787,15 @@ struct SettingsPane: View {
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
                         ForEach(group) { item in
-                            Label {
-                                Text(item.title)
-                            } icon: {
-                                SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
+                            if model.settings.monochromeSidebarIcons && item != .pointer {
+                                // Native Label with a template SF Symbol follows the selection tint.
+                                Label(item.title, systemImage: item.symbol)
+                            } else {
+                                Label {
+                                    Text(item.title)
+                                } icon: {
+                                    SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
+                                }
                             }
                             .tag(item)
                         }
