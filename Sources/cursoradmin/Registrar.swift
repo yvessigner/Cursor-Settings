@@ -89,13 +89,21 @@ enum CursorRegistrar {
         let appearance = AppearanceResolver.resolve()
 
         var checks: [RegistrationCheck] = []
+        let assigned = Set(settings.cursorAssignments.keys)
         for type in CursorType.all {
             let assignment = settings.assignment(for: type)
             guard assignment != "system", let cursor = render(assignment: assignment, type: type, appearance: appearance) else {
-                // System default: put back the original images for this type.
-                restoreNames(type.names, deleteBackup: false)
+                // System default: put back the original images for this type, but only
+                // if we replaced it earlier. Doing this on every apply re-registered and
+                // removed the crosshair (and the hands) each time, which switched the
+                // cursor shown on screen to the crosshair.
+                if restoredSystemTypes.insert(type.id).inserted || assigned.contains(type.id) || lastAppliedSystem[type.id] == false {
+                    restoreNames(type.names, deleteBackup: false)
+                }
+                lastAppliedSystem[type.id] = true
                 continue
             }
+            lastAppliedSystem[type.id] = false
             // Register the macOS 26 names first. The legacy Arrow and IBeam names
             // return success but are ignored until ArrowS and IBeamS are set, and
             // reading them back then returns the newer name's images.
@@ -109,6 +117,11 @@ enum CursorRegistrar {
         writeStatus(checks: checks, appearance: appearance)
         return checks
     }
+
+    /// Types already put back to the system default since the daemon started.
+    private static var restoredSystemTypes = Set<String>()
+    /// Whether each type was left at the system default on the previous apply.
+    private static var lastAppliedSystem: [String: Bool] = [:]
 
     /// macOS 26 names (ArrowS, IBeamS, cursor.26) go first; see applyCurrentAppearance.
     private static func registrationRank(_ name: String) -> Int {
@@ -164,7 +177,8 @@ enum CursorRegistrar {
                     hotspot: snapshot.hotspot,
                     frameCount: max(snapshot.frameCount, 1),
                     frameDuration: snapshot.frameDuration,
-                    images: snapshot.images
+                    images: snapshot.images,
+                    instantly: false
                 )
             }
             _ = name.withCString { pointer in
@@ -226,7 +240,8 @@ enum CursorRegistrar {
         hotspot: CGPoint,
         frameCount: UInt,
         frameDuration: CGFloat,
-        images: [CGImage]
+        images: [CGImage],
+        instantly: Bool = true
     ) -> CGError {
         var seed: Int32 = 0
         return name.withCString { pointer in
@@ -234,7 +249,7 @@ enum CursorRegistrar {
                 CGSMainConnectionID(),
                 UnsafeMutablePointer(mutating: pointer),
                 true,
-                true,
+                instantly,
                 size,
                 hotspot,
                 frameCount,

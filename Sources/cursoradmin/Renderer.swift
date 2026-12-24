@@ -98,11 +98,17 @@ enum CursorRenderer {
             // Draw the silhouette once with a shadow, then draw the real cursor on top.
             // The shadow offset is in base space (y-up), so down is negative.
             // Core Graphics blur is about twice the Gaussian sigma.
+            let away = CGFloat(max(width, height)) * 4 + 1000
+            context.translateBy(x: -away / scale, y: 0)
             context.setShadow(
-                offset: CGSize(width: shadow.offsetX * pixelScale, height: -shadow.offsetY * pixelScale),
+                offset: CGSize(width: shadow.offsetX * pixelScale + away, height: -shadow.offsetY * pixelScale),
                 blur: 2 * shadow.sigma * pixelScale,
                 color: CGColor(gray: 0, alpha: CGFloat(shadow.opacity))
             )
+            // Draw the silhouette far outside the bitmap so only its shadow lands
+            // inside. Otherwise the opaque black silhouette stays under the cursor
+            // and hides the pointer Opacity setting. The shadow offset is in base
+            // space, so it is shifted by the same amount.
             context.beginTransparencyLayer(auxiliaryInfo: nil)
             context.setFillColor(CGColor(gray: 0, alpha: 1))
             context.addPath(artwork.fill)
