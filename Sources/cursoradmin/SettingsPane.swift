@@ -895,30 +895,26 @@ struct PinnedSidebarSearch: ViewModifier {
     }
 }
 
-/// Sidebar search. A large (about 28 pt) NSSearchField with the system body
-/// font. On macOS 26 and later its bezel is the system Liquid Glass look, like
-/// the System Settings sidebar search.
+/// Sidebar search: a native NSSearchField with the system body font, sized
+/// large through the SwiftUI control size, like the System Settings sidebar
+/// search. SwiftUI applies its environment control size (regular by default)
+/// to hosted AppKit controls, so the size is set here, not on the NSSearchField.
 struct SidebarSearch: View {
     @Binding var text: String
 
     var body: some View {
         SidebarSearchField(text: $text)
+            .controlSize(.large)
     }
 }
 
-/// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
+/// Native search field. Its size comes from the SwiftUI environment.
 struct SidebarSearchField: NSViewRepresentable {
     @Binding var text: String
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
         field.placeholderString = "Search"
-        field.controlSize = .large
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            field.controlSize = .extraLarge
-        }
-        #endif
         field.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         Self.applySearchColors(field)
         field.delegate = context.coordinator
