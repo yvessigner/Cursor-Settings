@@ -41,19 +41,25 @@ enum CLI {
     }
 
     private static func start() throws {
-        let binary = resolvedBinaryPath()
-        try LaunchAgent.installAndLoad(binaryPath: binary)
+        let result = try LaunchAgent.start()
+        if let message = result.message, !result.running {
+            fputs("cursoradmin: \(message)\n", stderr)
+        }
+        guard result.running else {
+            exit(result.requiresApproval ? 2 : 1)
+        }
         // Apply immediately as well, in case the agent takes a moment to launch.
         let checks = try CursorRegistrar.applyCurrentAppearance()
         let failed = checks.filter { !$0.verified }
         if !failed.isEmpty {
             fputs("cursoradmin: started, but read-back failed for \(failed.map(\.name).joined(separator: ", "))\n", stderr)
         }
+        print("cursoradmin: started")
     }
 
     private static func stop() {
         let daemonPID = LaunchAgent.pid()
-        LaunchAgent.unloadAndRemove()
+        LaunchAgent.stop()
         // Wait for the daemon to exit so it cannot clear the flag again after
         // it is restored here (up to 3 seconds).
         if let daemonPID {
@@ -63,15 +69,16 @@ enum CLI {
         }
         CustomizedFlag.restoreOriginal(reason: "cursoradmin stop")
         CursorRegistrar.restore()
+        print("cursoradmin: stopped")
     }
 
     private static func printStatus() {
-        let running = LaunchAgent.isLoaded()
+        let running = LaunchAgent.isRunning()
         print("cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"")
     }
 
     private static func printFullStatus() {
-        let running = LaunchAgent.isLoaded()
+        let running = LaunchAgent.isRunning()
         let appearance = AppearanceResolver.resolve()
         let settings = SettingsStore.load()
         let checks = running ? CursorRegistrar.verifyExpected() : []
@@ -81,6 +88,13 @@ enum CLI {
         print("cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"")
         if let pid = LaunchAgent.pid() {
             print("cursoradmin:pid = \(pid)")
+        }
+        print("cursoradmin:service = \"\(escape(LaunchAgent.serviceStatusDescription()))\"")
+        print("cursoradmin:executable = \"\(escape(AppBundle.executableURL.path))\"")
+        if let job = LaunchAgent.jobInfo() {
+            print("cursoradmin:launchdJob = \"\(escape(job.summary))\"")
+        } else {
+            print("cursoradmin:launchdJob = \"not loaded\"")
         }
         print("cursoradmin:macOS = \"\(versionString)\"")
         print("cursoradmin:scale = \(CursorRegistrar.currentScale())")
@@ -128,7 +142,7 @@ enum CLI {
             let value = String(joined[eq.upperBound...]).trimmingCharacters(in: .whitespaces)
             try writeSetting(key: key, value: stripQuotes(value))
             try printSetting(key)
-            if LaunchAgent.isLoaded() {
+            if LaunchAgent.isRunning() {
                 _ = try? CursorRegistrar.applyCurrentAppearance()
             }
             return

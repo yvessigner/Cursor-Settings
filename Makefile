@@ -44,6 +44,7 @@ install: app
 	@echo "Installed $(APP)"
 	@echo "CLI symlink: $(PREFIX)/cursoradmin"
 	@echo "Run: $(PREFIX)/cursoradmin start"
+	@echo "Use the installed app's CLI ($(PREFIX)/cursoradmin), not ./cursoradmin or .build/release/cursoradmin."
 
 uninstall:
 	-@"$(PREFIX)/cursoradmin" stop
@@ -60,6 +61,8 @@ dmg: app
 	cp -R ".build/$(BUNDLE)" "$(DMG_ROOT)/$(BUNDLE)"
 	ln -s /Applications "$(DMG_ROOT)/Applications"
 	hdiutil create -volname "cursoradmin" -srcfolder "$(DMG_ROOT)" -ov -format UDZO "$(DMG)"
+	@echo "Created $(DMG). Drag cursoradmin.app to /Applications and open it once."
+	@echo "Then use ~/.local/bin/cursoradmin (check: which cursoradmin), not the binary in this folder."
 
 clean:
 	swift package clean

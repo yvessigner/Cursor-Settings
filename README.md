@@ -22,14 +22,14 @@ make dmg
 open .build/cursoradmin.dmg
 ```
 
-Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows the status, with Stop and Uninstall.
+Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows the status, with Start or Stop (depending on whether the background service is running) and Uninstall.
 
 If macOS blocks the app, open System Settings > Privacy & Security and choose Open Anyway.
 
 ## Install
 
 ```bash
-git clone https://origin.cursor.com/yves-signer/cursoradmin.git && cd cursoradmin && make install && cursoradmin start
+make install && ~/.local/bin/cursoradmin start
 ```
 
 `make install` puts the faceless app at `~/Applications/cursoradmin.app` and links `~/.local/bin/cursoradmin` to the binary inside that bundle. `~/.local/bin` is not on the default zsh `PATH`. Add this line to `~/.zshrc`, then open a new terminal:
@@ -38,7 +38,9 @@ git clone https://origin.cursor.com/yves-signer/cursoradmin.git && cd cursoradmi
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-`start` registers the LaunchAgent that ships inside the app bundle (`cursoradmin.app/Contents/Library/LaunchAgents/local.cursoradmin.plist`) with `SMAppService`, and applies the cursors. The agent runs `Contents/MacOS/cursoradmin` inside the bundle, so System Settings > General > Login Items shows cursoradmin with its own icon instead of a generic "exec" item. A plist left by an older install in `~/Library/LaunchAgents/` is removed. If macOS asks for approval, allow cursoradmin under Login Items.
+Always run the installed app's CLI, `~/.local/bin/cursoradmin` (or `/Applications/cursoradmin.app/Contents/MacOS/cursoradmin`), never `./cursoradmin` from this folder or `.build/release/cursoradmin`. A command run from a binary outside the app hands itself over to the installed app's binary; if no installed app is found, `start` stops with a message instead of registering that binary. Check with `which cursoradmin`.
+
+`start` registers the LaunchAgent that ships inside the app bundle (`cursoradmin.app/Contents/Library/LaunchAgents/local.cursoradmin.plist`) with `SMAppService`, and applies the cursors. The agent runs `Contents/MacOS/cursoradmin` inside the bundle, so System Settings > General > Login Items shows cursoradmin with its own icon instead of a generic "exec" item. A plist left by an older install in `~/Library/LaunchAgents/` is booted out and removed, so the agent inside the app is the only one. `start` and `stop` never wait on `launchctl kickstart`; if the daemon does not come up, `start` returns with a message and a non-zero exit code. If macOS asks for approval, allow cursoradmin under Login Items.
 
 ## Commands
 
@@ -53,7 +55,7 @@ cursoradmin settings cursor:fillColor = "#8e8e8e99"
 cursoradmin help
 ```
 
-`status` prints `cursoradmin:state = "RUNNING"` or `"STOPPED"`.
+`status` prints `cursoradmin:state = "RUNNING"` or `"STOPPED"`. `RUNNING` means the background service process is actually alive. `fullstatus` also shows the service registration, the executable, and what launchd reports about the job.
 
 Settings keys:
 
@@ -74,7 +76,7 @@ cursoradmin settings cursor:overrideCustomizedFlag = no
 cursoradmin fullstatus
 ```
 
-`fullstatus` shows the flag, the saved original, and the daemon's last report: Full Disk Access as seen by the daemon, the flag before and after the write, whether `CFPreferencesSynchronize` succeeded, and whether the read-back is 0. The daemon log is `~/Library/Logs/cursoradmin.log`.
+`fullstatus` shows the flag, the saved original, and the daemon's last report: Full Disk Access as seen by the daemon, the flag before and after the write, whether `CFPreferencesSynchronize` succeeded, and whether the read-back is 0. The flag values in the report are read straight from `~/Library/Preferences/com.apple.universalaccess.plist`, not from the preferences cache, and `writeSucceeded` is `yes` only when the synchronize succeeded and the file shows the expected value. `cursoradmin:cursorIsCustomized:onDisk` shows the same file read. The daemon log is `~/Library/Logs/cursoradmin.log`.
 
 Installing this app replaces a cursoradmin install, because both use the bundle id `local.cursoradmin` and the same LaunchAgent.
 

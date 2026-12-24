@@ -60,7 +60,7 @@ enum FinderInstall {
         NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         _ = presentInstalledStatus()
-        if LaunchAgent.isLoaded() {
+        if LaunchAgent.isRunning() {
             NSApp.setActivationPolicy(.prohibited)
         }
     }
@@ -71,15 +71,18 @@ enum FinderInstall {
         do {
             try FileManager.default.createDirectory(at: localBinDirectory, withIntermediateDirectories: true)
             try replaceSymlink(at: localBinLink, destination: binary)
-            try LaunchAgent.installAndLoad(binaryPath: binary)
-            let checks = try CursorRegistrar.applyCurrentAppearance()
-            let verified = checks.allSatisfy(\.verified)
+            let result = try LaunchAgent.start()
+            let checks = result.running ? try CursorRegistrar.applyCurrentAppearance() : []
+            let verified = result.running && checks.allSatisfy(\.verified)
             var lines = [
                 "Created \(localBinDirectory.path)",
                 "Linked \(localBinLink.path) to \(binary)",
-                "Loaded the LaunchAgent and applied the cursor.",
+                result.running ? "Started the background service and applied the cursor." : "Installed, but the background service is not running.",
                 "Verification: \(verified ? "PASS" : "FAIL")"
             ]
+            if let message = result.message, !result.running {
+                lines.append(message)
+            }
             if !loginPathContainsLocalBin() {
                 lines.append("")
                 lines.append("~/.local/bin is not on your PATH. Add this line to ~/.zshrc:")
@@ -93,70 +96,98 @@ enum FinderInstall {
         }
     }
 
+    /// Status window with Close, Start or Stop (depending on whether the
+    /// daemon process is alive), and Uninstall. After Start or Stop the status
+    /// is shown again, refreshed.
     private static func presentInstalledStatus() -> Int32 {
-        let running = LaunchAgent.isLoaded()
-        let checks = running ? CursorRegistrar.verifyExpected() : []
-        let verification: String
-        if checks.isEmpty {
-            verification = "not applied"
-        } else {
-            verification = checks.allSatisfy(\.verified) ? "PASS" : "FAIL"
-        }
-
-        var lines = [
-            "cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"",
-            "cursoradmin:verification = \"\(verification)\"",
-            "App: \(Bundle.main.bundleURL.path)",
-            "CLI: \(localBinLink.path)"
-        ]
-        if !loginPathContainsLocalBin() {
-            lines.append("")
-            lines.append("~/.local/bin is not on your PATH. Add this line to ~/.zshrc:")
-            lines.append(pathLine)
-        }
-
-        let alert = NSAlert()
-        alert.messageText = "cursoradmin"
-        alert.informativeText = lines.joined(separator: "\n")
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Close")
-        alert.addButton(withTitle: "Stop")
-        alert.addButton(withTitle: "Uninstall")
-        NSApp.activate(ignoringOtherApps: true)
-
         let daemonIsThisProcess = CommandLine.arguments.contains("launchd")
-        switch alert.runModal() {
-        case .alertSecondButtonReturn:
+        var note: String?
+
+        while true {
+            let running = daemonIsThisProcess || LaunchAgent.isRunning()
+            let checks = running ? CursorRegistrar.verifyExpected() : []
+            let verification: String
+            if checks.isEmpty {
+                verification = "not applied"
+            } else {
+                verification = checks.allSatisfy(\.verified) ? "PASS" : "FAIL"
+            }
+
+            var lines = [
+                "cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"",
+                "cursoradmin:verification = \"\(verification)\"",
+                "App: \(Bundle.main.bundleURL.path)",
+                "CLI: \(localBinLink.path)"
+            ]
+            if let note {
+                lines.append("")
+                lines.append(note)
+            }
+            if !loginPathContainsLocalBin() {
+                lines.append("")
+                lines.append("~/.local/bin is not on your PATH. Add this line to ~/.zshrc:")
+                lines.append(pathLine)
+            }
+
+            let alert = NSAlert()
+            alert.messageText = "cursoradmin"
+            alert.informativeText = lines.joined(separator: "\n")
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "Close")
+            alert.addButton(withTitle: running ? "Stop" : "Start")
+            alert.addButton(withTitle: "Uninstall")
+            NSApp.activate(ignoringOtherApps: true)
+
+            switch alert.runModal() {
+            case .alertSecondButtonReturn where running:
             CustomizedFlag.restoreOriginal(reason: "Stop")
-            CursorRegistrar.restore()
-            if !daemonIsThisProcess {
-                LaunchAgent.unloadAndRemove()
-            }
-            present(title: "cursoradmin", message: "Stopped. The system cursors are restored.")
-            if daemonIsThisProcess {
-                LaunchAgent.unloadAndRemove()
-            }
-            return 0
-        case .alertThirdButtonReturn:
+                CursorRegistrar.restore()
+                if !daemonIsThisProcess {
+                    LaunchAgent.stop()
+                    _ = LaunchAgent.waitUntilStopped(timeout: 3)
+                }
+                if daemonIsThisProcess {
+                    present(title: "cursoradmin", message: "Stopped. The system cursors are restored.")
+                    LaunchAgent.stop()
+                    return 0
+                }
+                note = LaunchAgent.isRunning() ? "The background service is still running." : "Stopped. The system cursors are restored."
+                continue
+            case .alertSecondButtonReturn:
+                do {
+                    let result = try LaunchAgent.start()
+                    if result.running {
+                        let applied = (try? CursorRegistrar.applyCurrentAppearance()) ?? []
+                        let ok = !applied.isEmpty && applied.allSatisfy(\.verified)
+                        note = "Started. Verification: \(ok ? "PASS" : "FAIL")"
+                    } else {
+                        note = result.message ?? "The background service did not start."
+                    }
+                } catch {
+                    note = String(describing: error)
+                }
+                continue
+            case .alertThirdButtonReturn:
             CustomizedFlag.restoreOriginal(reason: "Uninstall")
-            CursorRegistrar.restore()
-            try? FileManager.default.removeItem(at: localBinLink)
-            let support = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/cursoradmin")
-            try? FileManager.default.removeItem(at: support)
-            if !daemonIsThisProcess {
-                LaunchAgent.unloadAndRemove()
+                CursorRegistrar.restore()
+                try? FileManager.default.removeItem(at: localBinLink)
+                let support = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support/cursoradmin")
+                try? FileManager.default.removeItem(at: support)
+                if !daemonIsThisProcess {
+                    LaunchAgent.stop()
+                }
+                present(
+                    title: "cursoradmin",
+                    message: "Uninstalled. The LaunchAgent and \(localBinLink.path) are removed, and the system cursors are restored. You can drag cursoradmin.app to the Trash."
+                )
+                if daemonIsThisProcess {
+                    LaunchAgent.stop()
+                }
+                return 0
+            default:
+                return 0
             }
-            present(
-                title: "cursoradmin",
-                message: "Uninstalled. The LaunchAgent and \(localBinLink.path) are removed, and the system cursors are restored. You can drag cursoradmin.app to the Trash."
-            )
-            if daemonIsThisProcess {
-                LaunchAgent.unloadAndRemove()
-            }
-            return 0
-        default:
-            return 0
         }
     }
 

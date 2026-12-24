@@ -22,6 +22,12 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.delegate = self
         installSignalHandlers()
+        let executable = AppBundle.executableURL.path
+        if AppBundle.isInsideAppBundle {
+            log("daemon started from \(executable)")
+        } else {
+            log("daemon started from \(executable), which is not inside cursoradmin.app; run cursoradmin start from the installed app")
+        }
         // A previous daemon may have died without restoring the flag. If the
         // experiment no longer applies, put the original value back now.
         CustomizedFlag.restoreIfLeftBehind(reason: "daemon start")
