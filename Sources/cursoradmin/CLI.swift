@@ -142,6 +142,9 @@ enum CLI {
         for line in CursorRefresh.fullStatusLines() {
             print(line)
         }
+        for type in CursorType.all {
+            print("cursoradmin:cursor.\(type.id) = \"\(settings.assignment(for: type))\"")
+        }
         for line in ShapeResolver.fullStatusLines() {
             print(line)
         }
@@ -167,7 +170,7 @@ enum CLI {
 
         let joined = args.joined(separator: " ")
         // "cursoradmin settings sidebarIcons monochrome": a key and a value separated by a space.
-        if !joined.contains("="), args.count >= 2, normalizeKey(args[0]) == "sidebarIcons" {
+        if !joined.contains("="), args.count >= 2, (normalizeKey(args[0]) == "sidebarIcons" || normalizeKey(args[0]).hasPrefix("cursor.")) {
             try writeSetting(key: args[0], value: stripQuotes(args.dropFirst().joined(separator: " ")))
             try printSetting(args[0])
             return
@@ -219,6 +222,11 @@ enum CLI {
             print("cursor:scale = \(settings.scale)")
         case "shape":
             print("cursor:shape = \"\(settings.shape)\"")
+        case let cursorKey where cursorKey.hasPrefix("cursor."):
+            guard let type = CursorType.named(String(cursorKey.dropFirst("cursor.".count))) else {
+                throw CLIError.message("unknown setting \(rawKey)")
+            }
+            print("cursor:\(cursorKey) = \"\(settings.assignment(for: type))\"")
         case "sidebarIcons":
             print("cursor:sidebarIcons = \"\(settings.sidebarIcons)\"")
         default:
@@ -287,7 +295,28 @@ enum CLI {
             } else {
                 throw CLIError.message("outlineWidth expects a number of points, or artwork")
             }
+        case let cursorKey where cursorKey.hasPrefix("cursor."):
+            guard let type = CursorType.named(String(cursorKey.dropFirst("cursor.".count))) else {
+                throw CLIError.message("unknown setting \(rawKey)")
+            }
+            if value.isEmpty || lowered == "default" || lowered == "artwork" {
+                settings.cursorAssignments.removeValue(forKey: type.id)
+                if type.id == "arrow" { settings.shape = "triangle" }
+            } else if lowered == "system" {
+                settings.setAssignment("system", for: type)
+            } else if lowered == "triangle" || (lowered == "dot" && type.id == "arrow") || (lowered == "beam" && type.id == "ibeam") {
+                settings.setAssignment(lowered, for: type)
+            } else if value.hasPrefix("/") || value.hasPrefix("~/") {
+                let path = value.hasPrefix("~/") ? NSHomeDirectory() + String(value.dropFirst(1)) : value
+                guard FileManager.default.fileExists(atPath: path) else {
+                    throw CLIError.message("\(cursorKey): no file at \(path)")
+                }
+                settings.setAssignment(path, for: type)
+            } else {
+                throw CLIError.message("\(cursorKey) expects triangle, system, default, or an absolute path to an SVG file")
+            }
         case "shape":
+            settings.cursorAssignments.removeValue(forKey: "arrow")
             if value.isEmpty || ["artwork", "default", "triangle"].contains(lowered) {
                 settings.shape = "triangle"
             } else if ["dot"].contains(lowered) {

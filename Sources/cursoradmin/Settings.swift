@@ -172,6 +172,10 @@ struct AppSettings: Equatable {
     var scale: Double
     /// Sidebar icons: "colored" (default) or "monochrome".
     var sidebarIcons: String
+    /// Per-cursor-type assignments, keyed by CursorType id. Values: system,
+    /// triangle, dot, beam (I-beam artwork) or an absolute SVG path.
+    /// A missing key means the type's default. The arrow follows "shape".
+    var cursorAssignments: [String: String]
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -183,7 +187,8 @@ struct AppSettings: Equatable {
         opacity: 1,
         shape: "triangle",
         scale: 1,
-        sidebarIcons: "colored"
+        sidebarIcons: "colored",
+        cursorAssignments: [:]
     )
 
     static let minimumScale = 1.0
@@ -205,9 +210,40 @@ struct AppSettings: Equatable {
         "shape",
         "scale",
         "sidebarIcons"
-    ]
+    ] + CursorType.all.map { "cursor." + $0.id }
 
     var monochromeSidebarIcons: Bool { sidebarIcons == "monochrome" }
+
+    /// The saved or default assignment for a cursor type.
+    func assignment(for type: CursorType) -> String {
+        if type.id == "arrow" {
+            if cursorAssignments["arrow"] == "system" { return "system" }
+            let lowered = shape.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if shape.hasPrefix("/") { return shape }
+            if lowered == "dot" { return "dot" }
+            return "triangle"
+        }
+        if let saved = cursorAssignments[type.id], !saved.isEmpty { return saved }
+        return type.defaultAssignment
+    }
+
+    /// Sets a cursor type's assignment. The arrow also updates "shape".
+    mutating func setAssignment(_ value: String, for type: CursorType) {
+        if type.id == "arrow" {
+            if value == "system" {
+                cursorAssignments["arrow"] = "system"
+                return
+            }
+            cursorAssignments.removeValue(forKey: "arrow")
+            shape = value
+            return
+        }
+        if value == type.defaultAssignment {
+            cursorAssignments.removeValue(forKey: type.id)
+        } else {
+            cursorAssignments[type.id] = value
+        }
+    }
 }
 
 enum SettingsStore {
@@ -245,6 +281,9 @@ enum SettingsStore {
         }
         if defaults.object(forKey: "scale") != nil {
             settings.scale = AppSettings.clampScale(defaults.double(forKey: "scale"))
+        }
+        if let saved = defaults.dictionary(forKey: "cursorAssignments") as? [String: String] {
+            settings.cursorAssignments = saved
         }
         return settings
     }
@@ -284,6 +323,11 @@ enum SettingsStore {
             defaults.set("monochrome", forKey: "sidebarIcons")
         } else {
             defaults.removeObject(forKey: "sidebarIcons")
+        }
+        if settings.cursorAssignments.isEmpty {
+            defaults.removeObject(forKey: "cursorAssignments")
+        } else {
+            defaults.set(settings.cursorAssignments, forKey: "cursorAssignments")
         }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)

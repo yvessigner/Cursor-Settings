@@ -76,7 +76,7 @@ enum CursorRegistrar {
         let url = backupURL()
         if FileManager.default.fileExists(atPath: url.path) { return }
         var payload: [String: Any] = [:]
-        for name in CursorName.all {
+        for name in CursorType.allNames {
             guard let snapshot = copyCursor(name) else { continue }
             payload[name] = encode(snapshot)
         }
@@ -85,49 +85,76 @@ enum CursorRegistrar {
 
     static func applyCurrentAppearance() throws -> [RegistrationCheck] {
         backupIfNeeded()
+        let settings = SettingsStore.load()
         let appearance = AppearanceResolver.resolve()
-        let pointerArt = ShapeResolver.resolve().artwork
-        let beamArt = try ArtworkLoader.loadBeam()
-        let pointer = CursorRenderer.render(
-            pointerArt,
-            fill: appearance.fill,
-            outline: appearance.outline,
-            opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth,
-            pointerScale: appearance.scale
-        )
-        let beam = CursorRenderer.render(
-            beamArt,
-            fill: appearance.fill,
-            outline: appearance.outline,
-            opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth,
-            pointerScale: appearance.scale
-        )
 
-        // Register the macOS 26 names first. The legacy Arrow and IBeam names
-        // return success but are ignored until ArrowS and IBeamS are set, and
-        // reading them back then returns the newer name's images.
-        for name in [CursorName.arrowS, CursorName.arrow] {
-            try register(name: name, cursor: pointer)
-        }
-        for name in [CursorName.iBeamS, CursorName.cursor26, CursorName.iBeam] {
-            try register(name: name, cursor: beam)
-        }
         var checks: [RegistrationCheck] = []
-        for name in CursorName.pointerNames {
-            checks.append(verify(name: name, size: pointer.size, hotspot: pointer.hotspot, expectedImages: pointer.images))
-        }
-        for name in CursorName.beamNames {
-            checks.append(verify(name: name, size: beam.size, hotspot: beam.hotspot, expectedImages: beam.images))
+        for type in CursorType.all {
+            let assignment = settings.assignment(for: type)
+            guard assignment != "system", let cursor = render(assignment: assignment, type: type, appearance: appearance) else {
+                // System default: put back the original images for this type.
+                restoreNames(type.names, deleteBackup: false)
+                continue
+            }
+            // Register the macOS 26 names first. The legacy Arrow and IBeam names
+            // return success but are ignored until ArrowS and IBeamS are set, and
+            // reading them back then returns the newer name's images.
+            for name in type.names.sorted(by: { registrationRank($0) < registrationRank($1) }) {
+                try register(name: name, cursor: cursor)
+            }
+            for name in type.names {
+                checks.append(verify(name: name, size: cursor.size, hotspot: cursor.hotspot, expectedImages: cursor.images))
+            }
         }
         writeStatus(checks: checks, appearance: appearance)
         return checks
     }
 
-    static func restore() {
+    /// macOS 26 names (ArrowS, IBeamS, cursor.26) go first; see applyCurrentAppearance.
+    private static func registrationRank(_ name: String) -> Int {
+        if name.hasSuffix("S") || name == CursorName.cursor26 { return 0 }
+        return 1
+    }
+
+    /// Renders the image for an assignment, or nil for "system".
+    static func render(assignment: String, type: CursorType, appearance: ResolvedAppearance) -> RenderedCursor? {
+        let artwork: CursorArtwork
+        switch assignment {
+        case "system":
+            return nil
+        case "beam":
+            guard let beam = try? ArtworkLoader.loadBeam() else { return nil }
+            artwork = beam
+        case "dot":
+            artwork = ArtworkLoader.dot()
+        case "triangle":
+            guard let triangle = try? ArtworkLoader.loadPointer() else { return nil }
+            artwork = triangle
+        default:
+            if assignment.hasPrefix("/"), let custom = try? ArtworkLoader.loadCustom(path: assignment) {
+                artwork = custom
+            } else if type.id == "ibeam", let beam = try? ArtworkLoader.loadBeam() {
+                artwork = beam
+            } else {
+                guard let triangle = try? ArtworkLoader.loadPointer() else { return nil }
+                artwork = triangle
+            }
+        }
+        return CursorRenderer.render(
+            artwork,
+            fill: appearance.fill,
+            outline: appearance.outline,
+            opacity: appearance.opacity,
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
+        )
+    }
+
+    /// Restores the given system cursor names from the backup, then removes
+    /// the registrations so the system images show again.
+    private static func restoreNames(_ names: [String], deleteBackup: Bool) {
         let backup = NSDictionary(contentsOf: backupURL()) as? [String: Any] ?? [:]
-        for name in CursorName.all {
+        for name in names {
             if let encoded = backup[name] as? [String: Any], let snapshot = decode(encoded, name: name) {
                 _ = registerImages(
                     name: name,
@@ -142,29 +169,30 @@ enum CursorRegistrar {
                 CGSRemoveRegisteredCursor(CGSMainConnectionID(), UnsafeMutablePointer(mutating: pointer), false)
             }
         }
+        if deleteBackup {
+            try? FileManager.default.removeItem(at: backupURL())
+        }
+    }
+
+    static func restore() {
+        restoreNames(CursorType.allNames, deleteBackup: true)
         _ = CoreCursorUnregisterAll(CGSMainConnectionID())
         for cursorID: Int32 in 0..<45 {
             _ = CoreCursorSet(CGSMainConnectionID(), cursorID)
         }
-        try? FileManager.default.removeItem(at: backupURL())
         try? FileManager.default.removeItem(at: statusURL())
     }
 
     static func verifyExpected() -> [RegistrationCheck] {
+        let settings = SettingsStore.load()
         let appearance = AppearanceResolver.resolve()
-        _ = appearance
         var checks: [RegistrationCheck] = []
-        // The triangle's hotspot is (0, 0); dot and custom shapes can differ.
-        let factor = CGFloat(AppSettings.clampScale(SettingsStore.load().scale))
-        let base = ShapeResolver.resolve().artwork.hotspot
-        let pointerHotspot = CGPoint(x: base.x * factor, y: base.y * factor)
-        let pointerSize = CGSize(width: ArtworkLoader.pointerPointSize.width * factor, height: ArtworkLoader.pointerPointSize.height * factor)
-        let beamSize = CGSize(width: ArtworkLoader.beamPointSize.width * factor, height: ArtworkLoader.beamPointSize.height * factor)
-        for name in CursorName.pointerNames {
-            checks.append(verify(name: name, size: pointerSize, hotspot: pointerHotspot))
-        }
-        for name in CursorName.beamNames {
-            checks.append(verify(name: name, size: beamSize, hotspot: CGPoint(x: 12 * factor, y: 12 * factor)))
+        for type in CursorType.all {
+            let assignment = settings.assignment(for: type)
+            guard let cursor = render(assignment: assignment, type: type, appearance: appearance) else { continue }
+            for name in type.names {
+                checks.append(verify(name: name, size: cursor.size, hotspot: cursor.hotspot))
+            }
         }
         return checks
     }

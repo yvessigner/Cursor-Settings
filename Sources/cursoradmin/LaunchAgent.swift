@@ -308,6 +308,15 @@ enum LaunchAgent {
         if let state = job.state, state.contains("spawn scheduled"), (job.runs ?? 0) > 0, !isRunning() {
             return true
         }
+        // A rebuilt app can be refused by a launch constraint (LWCR) or a
+        // code-signing check without exit code 78 in the job info.
+        if !isRunning() {
+            let text = job.rawOutput
+            if text.contains("lwcr") || text.contains("launch constraint") || text.contains("code signature")
+                || text.contains("codesigning") || text.contains("exit code 78") || text.contains("ex_config") {
+                return true
+            }
+        }
         return false
     }
 
@@ -470,6 +479,8 @@ enum LaunchAgent {
         var pid: Int?
         var lastExitCode: Int?
         var runs: Int?
+        /// Lowercased launchctl print output, for messages such as a code-signing constraint failure.
+        var rawOutput = ""
 
         var summary: String {
             var parts: [String] = []
@@ -486,6 +497,7 @@ enum LaunchAgent {
         let printed = runLaunchctl(["print", "gui/\(getuid())/\(label)"], timeout: 5)
         guard printed.status == 0 else { return nil }
         var info = JobInfo()
+        info.rawOutput = printed.output.lowercased()
         var inArguments = false
         for rawLine in printed.output.split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)

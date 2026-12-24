@@ -53,6 +53,8 @@ final class PaneModel: ObservableObject {
     /// True when Login Items blocks the background service.
     @Published var loginItemsBlocked = false
     private var refreshing = false
+    private var autoReregistering = false
+    private var autoReregisterAttempts = 0
     @Published var logText = "No log yet"
     @Published var confirmClearLog = false
     private var logTimer: DispatchSourceTimer?
@@ -202,6 +204,13 @@ final class PaneModel: ObservableObject {
                 if stale != self.registrationStale { self.registrationStale = stale }
                 if exit78 != self.serviceExit78 { self.serviceExit78 = exit78 }
                 if blocked != self.loginItemsBlocked { self.loginItemsBlocked = blocked }
+                // Stale registration (rebuilt app, exit 78, launch constraint): re-register automatically.
+                if stale && !isRunning && !self.busy && !self.autoReregistering && self.autoReregisterAttempts < 3 {
+                    self.autoReregisterAttempts += 1
+                    self.autoReregistering = true
+                    self.checkForUpdate(automatic: true)
+                }
+                if isRunning { self.autoReregisterAttempts = 0 }
             }
         }
     }
@@ -264,21 +273,30 @@ final class PaneModel: ObservableObject {
     }
 
     /// On app launch: replace a stale registration from a previous build.
-    func checkForUpdate() {
+    func checkForUpdate(automatic: Bool = false) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard LaunchAgent.registrationIsStale() else { return }
+            guard LaunchAgent.registrationIsStale() else {
+                DispatchQueue.main.async { if automatic { self?.autoReregistering = false } }
+                return
+            }
             DispatchQueue.main.async {
-                guard let self, !self.busy else { return }
+                guard let self else { return }
+                guard !self.busy else {
+                    if automatic { self.autoReregistering = false }
+                    return
+                }
                 self.log(.progress, "Updated app detected — re-registering the background service…")
                 self.inBackground({ () -> (LaunchAgent.StartResult?, Bool) in
                     guard let result = try? LaunchAgent.reregister() else { return (nil, false) }
                     return (result, result.running ? PaneModel.appliedOK() : false)
                 }) { [weak self] outcome in
                     guard let self else { return }
+                    if automatic { self.autoReregistering = false }
                     guard let result = outcome.0 else {
                         self.log(.warning, "Could not re-register the background service.")
                         return
                     }
+                    if result.running { self.serviceExit78 = false; self.canReregister = false }
                     if result.requiresApproval {
                         self.needsLoginItems = true
                         self.log(.warning, LoginItemsHelp.title)
@@ -780,7 +798,6 @@ struct GlassButtonStyleModifier: ViewModifier {
     var prominent = false
 
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent {
                 content.buttonStyle(.glassProminent)
@@ -790,9 +807,6 @@ struct GlassButtonStyleModifier: ViewModifier {
         } else {
             content
         }
-        #else
-        content
-        #endif
     }
 }
 
@@ -834,41 +848,26 @@ struct PinnedSidebarSearch: ViewModifier {
     }
 }
 
-/// Sidebar search. On macOS 26 and later it gets the Liquid Glass capsule,
-/// like System Settings. Earlier versions use the standard search field.
+/// Sidebar search. A large (about 28 pt) NSSearchField with the system body
+/// font. On macOS 26 and later its bezel is the system Liquid Glass look, like
+/// the System Settings sidebar search.
 struct SidebarSearch: View {
     @Binding var text: String
 
     var body: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            SidebarSearchField(text: $text, glass: true)
-                .glassEffect(.regular, in: Capsule())
-        } else {
-            SidebarSearchField(text: $text)
-        }
-        #else
         SidebarSearchField(text: $text)
-        #endif
     }
 }
 
 /// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
 struct SidebarSearchField: NSViewRepresentable {
     @Binding var text: String
-    /// True when a glass background is drawn behind the field.
-    var glass = false
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
         field.placeholderString = "Search"
-        if glass {
-            field.isBezeled = false
-            field.drawsBackground = false
-            field.focusRingType = .none
-            (field.cell as? NSSearchFieldCell)?.isBezeled = false
-        }
-        field.controlSize = .regular
+        field.controlSize = .large
+        field.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         field.delegate = context.coordinator
         field.sendsSearchStringImmediately = true
         field.sendsWholeSearchString = false
@@ -930,14 +929,10 @@ struct SettingsPane: View {
                     }
                     accountRow
                 }
-                if showsStatusRow {
-                    Section {
-                        statusRow
-                    }
-                }
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
                         ForEach(group) { item in
+                            HStack {
                             Group {
                                 if model.settings.monochromeSidebarIcons && item != .pointer {
                                     // Native Label with a template SF Symbol follows the selection tint.
@@ -949,6 +944,11 @@ struct SettingsPane: View {
                                         SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
                                     }
                                 }
+                            }
+                            if item == .status {
+                                Spacer(minLength: 4)
+                                SidebarStatusBadge(health: model.sidebarHealth)
+                            }
                             }
                             .tag(item)
                         }
@@ -962,34 +962,8 @@ struct SettingsPane: View {
     /// On macOS 26 and later the glass search floats over the list, which
     /// scrolls beneath it, like System Settings.
     private var pinsSearch: Bool {
-        #if compiler(>=6.2)
         if #available(macOS 26.0, *) { return true }
-        #endif
         return false
-    }
-
-    /// The status row is hidden while searching, unless the search matches Status.
-    private var showsStatusRow: Bool {
-        let query = navigation.search.trimmingCharacters(in: .whitespaces)
-        return query.isEmpty || visibleItems.contains(.status)
-    }
-
-    /// Plain text row with a trailing colored badge. Clicking it opens Status.
-    private var statusRow: some View {
-        let health = model.sidebarHealth
-        return Button {
-            navigation.select(.status)
-        } label: {
-            HStack {
-                Text(health.text)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                SidebarStatusBadge(health: health)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     /// Sidebar groups, like System Settings: Pointer and Colors, then Status,
@@ -1015,7 +989,7 @@ struct SettingsPane: View {
                     Image(systemName: "circle.fill")
                         .font(.caption2)
                         .foregroundColor(model.sidebarHealth.color)
-                    Text(sidebarCaption)
+                    Text(model.sidebarHealth.text)
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -1026,12 +1000,6 @@ struct SettingsPane: View {
         }
     }
 
-    private var sidebarCaption: String {
-        if let last = model.statusLines.last {
-            return last.text
-        }
-        return model.running ? "Running" : "Stopped"
-    }
 
     /// The detail column. The back/forward buttons and the pane title are
     /// AppKit toolbar items, so they sit right after the sidebar.
@@ -1147,6 +1115,17 @@ struct SettingsPane: View {
                             set: { value in model.update { $0.scale = (value * 10).rounded() / 10 } }
                         ), in: 1...4, step: 0.1)
                         .labelsHidden()
+                    }
+                }
+            }
+            Section("Cursors") {
+                ForEach(CursorType.all, id: \.id) { type in
+                    LabeledContent(type.title) {
+                        HStack(spacing: 8) {
+                            CursorAssignmentPreview(model: model, type: type)
+                            CursorAssignmentPopup(model: model, type: type)
+                                .frame(width: 150)
+                        }
                     }
                 }
             }
@@ -1584,6 +1563,100 @@ enum PaneColors {
 
 /// NSSlider with tick marks (Normal … Large).
 /// Shape popup: Triangle, Dot, Custom SVG… (opens the file importer).
+
+/// Small preview of the image assigned to a cursor type.
+struct CursorAssignmentPreview: View {
+    @ObservedObject var model: PaneModel
+    let type: CursorType
+
+    var body: some View {
+        let assignment = model.settings.assignment(for: type)
+        let appearance = AppearanceResolver.resolve(settings: model.settings)
+        if let rendered = CursorRegistrar.render(assignment: assignment, type: type, appearance: appearance),
+           let image = rendered.images.first {
+            Image(nsImage: NSImage(cgImage: image, size: NSSize(width: rendered.size.width, height: rendered.size.height)))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 22, height: 22)
+        } else {
+            Text("System")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+}
+
+/// Popup for one cursor type: System default, Triangle, (Dot / I-beam), Custom SVG.
+struct CursorAssignmentPopup: NSViewRepresentable {
+    @ObservedObject var model: PaneModel
+    let type: CursorType
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItem(withTitle: "System default")
+        popup.addItem(withTitle: "Triangle")
+        if type.id == "arrow" { popup.addItem(withTitle: "Dot") }
+        if type.id == "ibeam" { popup.addItem(withTitle: "I-beam") }
+        popup.menu?.addItem(.separator())
+        popup.addItem(withTitle: "Custom SVG…")
+        popup.target = context.coordinator
+        popup.action = #selector(Coordinator.changed(_:))
+        return popup
+    }
+
+    func updateNSView(_ popup: NSPopUpButton, context: Context) {
+        context.coordinator.model = model
+        context.coordinator.type = type
+        let assignment = model.settings.assignment(for: type)
+        popup.toolTip = nil
+        switch assignment {
+        case "system": popup.selectItem(withTitle: "System default")
+        case "triangle": popup.selectItem(withTitle: "Triangle")
+        case "dot": popup.selectItem(withTitle: "Dot")
+        case "beam": popup.selectItem(withTitle: "I-beam")
+        default:
+            popup.selectItem(withTitle: "Custom SVG…")
+            popup.toolTip = assignment
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model, type: type) }
+
+    final class Coordinator: NSObject {
+        var model: PaneModel
+        var type: CursorType
+        init(model: PaneModel, type: CursorType) {
+            self.model = model
+            self.type = type
+        }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            let title = sender.titleOfSelectedItem ?? "System default"
+            let type = self.type
+            if title == "Custom SVG…" {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [UTType(filenameExtension: "svg") ?? .xml]
+                panel.allowsMultipleSelection = false
+                panel.canChooseDirectories = false
+                if panel.runModal() == .OK, let url = panel.url {
+                    model.update { $0.setAssignment(url.path, for: type) }
+                } else {
+                    model.settings = SettingsStore.load()
+                }
+                return
+            }
+            let value: String
+            switch title {
+            case "Triangle": value = "triangle"
+            case "Dot": value = "dot"
+            case "I-beam": value = "beam"
+            default: value = "system"
+            }
+            model.update { $0.setAssignment(value, for: type) }
+        }
+    }
+}
+
 struct ShapePopup: NSViewRepresentable {
     @ObservedObject var model: PaneModel
 

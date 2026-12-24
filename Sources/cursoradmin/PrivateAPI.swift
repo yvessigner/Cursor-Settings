@@ -63,3 +63,26 @@ enum CursorName {
     static let beamNames = [iBeam, iBeamS, cursor26]
     static let all = pointerNames + beamNames
 }
+
+/// A system cursor type that can be assigned its own image.
+struct CursorType {
+    let id: String
+    let title: String
+    let names: [String]
+    /// Assignment when nothing is saved: triangle, beam (the I-beam artwork) or system.
+    let defaultAssignment: String
+
+    static let all: [CursorType] = [
+        CursorType(id: "arrow", title: "Arrow", names: CursorName.pointerNames, defaultAssignment: "triangle"),
+        CursorType(id: "hand", title: "Pointing hand", names: ["com.apple.cursor.13"], defaultAssignment: "triangle"),
+        CursorType(id: "ibeam", title: "I-beam", names: CursorName.beamNames, defaultAssignment: "beam"),
+        CursorType(id: "openhand", title: "Open hand", names: ["com.apple.cursor.12"], defaultAssignment: "system"),
+        CursorType(id: "closedhand", title: "Closed hand", names: ["com.apple.cursor.11"], defaultAssignment: "system"),
+        CursorType(id: "crosshair", title: "Crosshair", names: ["com.apple.cursor.7"], defaultAssignment: "system"),
+    ]
+
+    /// Every system name any type can replace.
+    static let allNames: [String] = all.flatMap { $0.names }
+
+    static func named(_ id: String) -> CursorType? { all.first { $0.id == id } }
+}
