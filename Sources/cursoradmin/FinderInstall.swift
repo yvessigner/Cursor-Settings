@@ -136,9 +136,13 @@ enum FinderInstall {
             alert.addButton(withTitle: "Close")
             alert.addButton(withTitle: running ? "Stop" : "Start")
             alert.addButton(withTitle: "Uninstall")
+            let colors = ColorsSection()
+            alert.accessoryView = colors.view
             NSApp.activate(ignoringOtherApps: true)
 
-            switch alert.runModal() {
+            let response = alert.runModal()
+            colors.flushPendingWrites()
+            switch response {
             case .alertSecondButtonReturn where running:
             CustomizedFlag.restoreOriginal(reason: "Stop")
                 CursorRegistrar.restore()

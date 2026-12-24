@@ -22,7 +22,7 @@ make dmg
 open .build/cursoradmin.dmg
 ```
 
-Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows the status, with Start or Stop (depending on whether the background service is running) and Uninstall.
+Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows the status, with Start or Stop (depending on whether the background service is running) and Uninstall. The status window also has a Colors section: fill and outline color wells that open the standard macOS color panel with its Opacity slider, an outline width slider (Reset returns to `artwork`), an opacity slider, a "Follow System Settings colors" checkbox that disables the wells while it is on, and Reset buttons that set fill or outline back to `system`. It uses the same settings as `cursoradmin settings`, and changes apply live. If System Settings has custom pointer colors and the background service has no Full Disk Access (or its flag write failed), the section shows a note with a button that opens the Full Disk Access pane.
 
 If macOS blocks the app, open System Settings > Privacy & Security and choose Open Anyway.
 
