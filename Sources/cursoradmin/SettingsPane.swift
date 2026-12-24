@@ -559,6 +559,49 @@ final class NavigationModel: ObservableObject {
 /// Our own triangle pointer, the Magnes geometry from cursoroutline.svg, as a
 /// SwiftUI shape. Fill and outline together give the pointer's silhouette.
 struct PointerGlyph: Shape {
+    /// Centroid of the pointer silhouette (fill plus outline), computed by
+    /// drawing both paths into a small bitmap and averaging the covered pixels.
+    static func silhouetteCentroid(fill: CGPath, outline: CGPath) -> CGPoint? {
+        let box = fill.boundingBoxOfPath.union(outline.boundingBoxOfPath)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let pixels = 256
+        let scale = CGFloat(pixels) / max(box.width, box.height)
+        let width = max(1, Int((box.width * scale).rounded(.up)))
+        let height = max(1, Int((box.height * scale).rounded(.up)))
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -box.minX, y: -box.minY)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addPath(outline)
+        context.fillPath()
+        context.addPath(fill)
+        context.fillPath()
+        guard let data = context.data else { return nil }
+        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height)
+        var sumX = 0.0, sumY = 0.0, count = 0.0
+        for y in 0..<height {
+            for x in 0..<width {
+                let v = Double(bytes[y * width + x])
+                if v > 0 {
+                    sumX += v * (Double(x) + 0.5)
+                    sumY += v * (Double(y) + 0.5)
+                    count += v
+                }
+            }
+        }
+        guard count > 0 else { return nil }
+        // Bitmap rows follow the path's own y axis, so no flip is needed.
+        let px = CGFloat(sumX / count) / scale + box.minX
+        let py = CGFloat(sumY / count) / scale + box.minY
+        return CGPoint(x: px, y: py)
+    }
+
+
     func path(in rect: CGRect) -> Path {
         guard let artwork = try? ArtworkLoader.loadPointer() else {
             return Path()
@@ -569,10 +612,19 @@ struct PointerGlyph: Shape {
         let bounds = combined.boundingBoxOfPath
         guard bounds.width > 0, bounds.height > 0 else { return Path() }
         let scale = min(rect.width / bounds.width, rect.height / bounds.height)
+        // Optical centering: a pointer's visual center is its centroid, which
+        // lies left of the bounding-box center. Move the glyph halfway from the
+        // bounding-box center toward the centroid, as a fraction of the bounds,
+        // so the correction scales with the tile (sidebar 16/20/24 pt, hero 3x).
+        let optical: CGFloat = 0.5
+        let centroid = Self.silhouetteCentroid(fill: artwork.fill, outline: artwork.outline)
+            ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let anchorX = bounds.midX + optical * (centroid.x - bounds.midX)
+        let anchorY = bounds.midY + optical * (centroid.y - bounds.midY)
         // SVG and SwiftUI are both y-down, so no flip is needed.
         var transform = CGAffineTransform(translationX: rect.midX, y: rect.midY)
             .scaledBy(x: scale, y: scale)
-            .translatedBy(x: -bounds.midX, y: -bounds.midY)
+            .translatedBy(x: -anchorX, y: -anchorY)
         guard let scaled = combined.copy(using: &transform) else { return Path() }
         return Path(scaled)
     }
@@ -810,22 +862,17 @@ struct GlassButtonStyleModifier: ViewModifier {
     }
 }
 
-/// Small filled circle in the state's color, with "!" for errors.
+/// Status indicator on the Status sidebar row: an SF Symbol sized by the
+/// caption2 text style, so it follows the sidebar size, in the state's color.
+/// Errors use exclamationmark.circle.fill.
 struct SidebarStatusBadge: View {
     let health: SidebarHealth
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(health.color)
-            if let symbol = health.symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.white)
-            }
-        }
-        .frame(width: 14, height: 14)
-        .accessibilityLabel(health.text)
+        Image(systemName: health.symbol == nil ? "circle.fill" : "exclamationmark.circle.fill")
+            .font(.caption2)
+            .foregroundStyle(health.color)
+            .accessibilityLabel(health.text)
     }
 }
 
@@ -867,6 +914,11 @@ struct SidebarSearchField: NSViewRepresentable {
         let field = NSSearchField()
         field.placeholderString = "Search"
         field.controlSize = .large
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            field.controlSize = .extraLarge
+        }
+        #endif
         field.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         Self.applySearchColors(field)
         field.delegate = context.coordinator
