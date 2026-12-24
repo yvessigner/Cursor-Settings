@@ -481,53 +481,98 @@ final class NavigationModel: ObservableObject {
     }
 }
 
+/// Sidebar icon size from System Settings > Appearance > Sidebar icon size.
+enum SidebarIconSize {
+    /// NSTableViewDefaultSizeMode: 1 small, 2 medium, 3 large.
+    static func defaultsMode() -> Int {
+        let value = UserDefaults.standard.integer(forKey: "NSTableViewDefaultSizeMode")
+        return value == 0 ? 2 : value
+    }
+
+    static func tileSide(mode: Int) -> CGFloat {
+        switch mode {
+        case 1: return 16
+        case 3: return 24
+        default: return 20
+        }
+    }
+}
+
+/// Fallback for macOS 13: follows the defaults value and its change notification.
+final class SidebarSizeDefaults: ObservableObject {
+    @Published var mode = SidebarIconSize.defaultsMode()
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let mode = SidebarIconSize.defaultsMode()
+            if mode != self.mode { self.mode = mode }
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
 /// Small colored rounded-square icon with a white SF Symbol, like System Settings.
+/// The tile follows the system sidebar icon size and updates live.
 struct SidebarTile: View {
     let item: SidebarItem
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(item.tileColor)
-            .frame(width: 20, height: 20)
-            .overlay(
-                Image(systemName: item.symbol)
-                    .font(.body.weight(.semibold))
-                    .imageScale(.small)
-                    .foregroundColor(.white)
-            )
+        if #available(macOS 14.0, *) {
+            EnvironmentSizedSidebarTile(item: item)
+        } else {
+            DefaultsSizedSidebarTile(item: item)
+        }
     }
 }
 
-/// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
-struct SidebarSearchField: NSViewRepresentable {
-    @Binding var text: String
+@available(macOS 14.0, *)
+private struct EnvironmentSizedSidebarTile: View {
+    let item: SidebarItem
+    @Environment(\.sidebarRowSize) private var rowSize
 
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = "Search"
-        field.controlSize = .regular
-        field.delegate = context.coordinator
-        field.sendsSearchStringImmediately = true
-        field.sendsWholeSearchString = false
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.owner = self
-        if field.stringValue != text, field.currentEditor() == nil {
-            field.stringValue = text
+    var body: some View {
+        let mode: Int
+        switch rowSize {
+        case .small: mode = 1
+        case .large: mode = 3
+        default: mode = 2
         }
+        return SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: mode))
     }
+}
 
-    func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
+private struct DefaultsSizedSidebarTile: View {
+    let item: SidebarItem
+    @StateObject private var size = SidebarSizeDefaults()
 
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var owner: SidebarSearchField
-        init(owner: SidebarSearchField) { self.owner = owner }
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
-            owner.text = field.stringValue
-        }
+    var body: some View {
+        SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: size.mode))
+    }
+}
+
+private struct SidebarTileShape: View {
+    let item: SidebarItem
+    let side: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: side * 0.25, style: .continuous)
+            .fill(item.tileColor)
+            .frame(width: side, height: side)
+            .overlay(
+                Image(systemName: item.symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .font(.body.weight(.semibold))
+                    .foregroundColor(.white)
+                    .padding(side * 0.22)
+            )
     }
 }
 
@@ -552,17 +597,19 @@ struct SettingsPane: View {
         )
     }
 
+
     var body: some View {
         sidebar
     }
     private var sidebar: some View {
-        VStack(spacing: 0) {
-            accountRow
-                .padding(.top, 30)
-            SidebarSearchField(text: $navigation.search)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal)
-            List(selection: selectionBinding) {
+        // The list is the whole sidebar, so the header and search use the list's
+        // own insets and the safe area below the titlebar.
+        List(selection: selectionBinding) {
+                Section {
+                    accountRow
+                    SidebarSearchField(text: $navigation.search)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
                         ForEach(group) { item in
@@ -577,7 +624,6 @@ struct SettingsPane: View {
                 }
             }
             .listStyle(.sidebar)
-        }
     }
 
     /// Sidebar groups, like System Settings: Pointer and Colors, then Status,
@@ -600,9 +646,9 @@ struct SettingsPane: View {
                 Text("cursoradmin")
                     .font(.headline)
                 HStack(spacing: 4) {
-                    Circle()
-                        .fill(model.running ? Color.green : Color.secondary)
-                        .frame(width: 7, height: 7)
+                    Image(systemName: "circle.fill")
+                        .font(.caption2)
+                        .foregroundColor(model.running ? Color.green : Color.secondary)
                     Text(sidebarCaption)
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -612,9 +658,6 @@ struct SettingsPane: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
     }
 
     private var sidebarCaption: String {
@@ -939,9 +982,9 @@ struct StatusPane: View {
             Form {
                 Section {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(model.running ? Color.green : Color.secondary)
-                            .frame(width: 9, height: 9)
+                        Image(systemName: "circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(model.running ? Color.green : Color.secondary)
                         Text(model.running ? "Running" : "Stopped")
                         Spacer()
                         if model.busy {
