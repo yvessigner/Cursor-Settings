@@ -491,41 +491,10 @@ struct SidebarTile: View {
             .frame(width: 20, height: 20)
             .overlay(
                 Image(systemName: item.symbol)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.body.weight(.semibold))
+                    .imageScale(.small)
                     .foregroundColor(.white)
             )
-    }
-}
-
-/// One sidebar row: 28 pt tall, 20 pt tile, 13 pt regular label. The selection
-/// is a rounded rectangle inset from the sidebar edges: accent with white text
-/// when the window is active, gray otherwise.
-struct SidebarRow: View {
-    let item: SidebarItem
-    let selected: Bool
-    let action: () -> Void
-    @Environment(\.controlActiveState) private var activeState
-
-    var body: some View {
-        let active = activeState != .inactive
-        Button(action: action) {
-            HStack(spacing: 8) {
-                SidebarTile(item: item)
-                Text(item.title)
-                    .font(.system(size: 13))
-                    .foregroundColor(selected && active ? .white : .primary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? (active ? Color.accentColor : Color.gray.opacity(0.35)) : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 9)
     }
 }
 
@@ -591,25 +560,23 @@ struct SettingsPane: View {
             accountRow
                 .padding(.top, 30)
             SidebarSearchField(text: $navigation.search)
-                .frame(height: 24)
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { index, group in
-                        if index > 0 {
-                            Spacer().frame(height: 11)
-                        }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal)
+            List(selection: selectionBinding) {
+                ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
+                    Section {
                         ForEach(group) { item in
-                            SidebarRow(item: item, selected: navigation.selection == item) {
-                                navigation.select(item)
+                            Label {
+                                Text(item.title)
+                            } icon: {
+                                SidebarTile(item: item)
                             }
+                            .tag(item)
                         }
                     }
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 10)
             }
+            .listStyle(.sidebar)
         }
     }
 
@@ -1039,8 +1006,6 @@ struct StatusPane: View {
                     .foregroundColor(.secondary)
                 LogView(text: model.logText)
                     .frame(height: 240)
-                    .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 HStack {
                     Button("Copy") { model.copyLog() }
                     Button("Clear…") { model.confirmClearLog = true }
@@ -1049,8 +1014,7 @@ struct StatusPane: View {
                 }
                 .controlSize(.small)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 16)
+            .padding()
             Spacer(minLength: 0)
         }
         .onAppear { model.startLogWatch() }
