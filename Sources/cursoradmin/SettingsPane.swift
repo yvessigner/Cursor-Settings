@@ -481,6 +481,28 @@ final class NavigationModel: ObservableObject {
     }
 }
 
+/// Our own triangle pointer, the Magnes geometry from cursoroutline.svg, as a
+/// SwiftUI shape. Fill and outline together give the pointer's silhouette.
+struct PointerGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        guard let artwork = try? ArtworkLoader.loadPointer() else {
+            return Path()
+        }
+        let combined = CGMutablePath()
+        combined.addPath(artwork.fill)
+        combined.addPath(artwork.outline)
+        let bounds = combined.boundingBoxOfPath
+        guard bounds.width > 0, bounds.height > 0 else { return Path() }
+        let scale = min(rect.width / bounds.width, rect.height / bounds.height)
+        // SVG and SwiftUI are both y-down, so no flip is needed.
+        var transform = CGAffineTransform(translationX: rect.midX, y: rect.midY)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -bounds.midX, y: -bounds.midY)
+        guard let scaled = combined.copy(using: &transform) else { return Path() }
+        return Path(scaled)
+    }
+}
+
 /// Sidebar icon size from System Settings > Appearance > Sidebar icon size.
 enum SidebarIconSize {
     /// NSTableViewDefaultSizeMode: 1 small, 2 medium, 3 large.
@@ -566,12 +588,19 @@ private struct SidebarTileShape: View {
             .fill(item.tileColor)
             .frame(width: side, height: side)
             .overlay(
-                Image(systemName: item.symbol)
-                    .resizable()
-                    .scaledToFit()
-                    .font(.body.weight(.semibold))
-                    .foregroundColor(.white)
-                    .padding(side * 0.22)
+                Group {
+                    if item == .pointer {
+                        PointerGlyph()
+                            .fill(Color.white)
+                    } else {
+                        Image(systemName: item.symbol)
+                            .resizable()
+                            .scaledToFit()
+                            .font(.body.weight(.semibold))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(side * 0.22)
             )
     }
 }
