@@ -938,14 +938,16 @@ struct SettingsPane: View {
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
                         ForEach(group) { item in
-                            if model.settings.monochromeSidebarIcons && item != .pointer {
-                                // Native Label with a template SF Symbol follows the selection tint.
-                                Label(item.title, systemImage: item.symbol)
-                            } else {
-                                Label {
-                                    Text(item.title)
-                                } icon: {
-                                    SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
+                            Group {
+                                if model.settings.monochromeSidebarIcons && item != .pointer {
+                                    // Native Label with a template SF Symbol follows the selection tint.
+                                    Label(item.title, systemImage: item.symbol)
+                                } else {
+                                    Label {
+                                        Text(item.title)
+                                    } icon: {
+                                        SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
+                                    }
                                 }
                             }
                             .tag(item)
