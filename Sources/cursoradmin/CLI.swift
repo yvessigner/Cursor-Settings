@@ -1,0 +1,296 @@
+import Foundation
+
+enum CLI {
+    static func run(arguments: [String]) -> Int32 {
+        let args = Array(arguments.dropFirst())
+        guard let command = args.first else {
+            printHelp()
+            return 1
+        }
+
+        do {
+            switch command {
+            case "start":
+                try start()
+            case "stop":
+                stop()
+            case "status":
+                printStatus()
+            case "fullstatus":
+                printFullStatus()
+            case "settings", "set":
+                try settings(Array(args.dropFirst()))
+            case "launchd":
+                CursorDaemon().run()
+            case "help", "-h", "--help":
+                printHelp()
+            case "preview":
+                try preview()
+            case "icon":
+                try icon(Array(args.dropFirst()))
+            default:
+                fputs("cursoradmin: unknown command \(command)\n", stderr)
+                printHelp()
+                return 1
+            }
+            return 0
+        } catch {
+            fputs("cursoradmin: \(error)\n", stderr)
+            return 1
+        }
+    }
+
+    private static func start() throws {
+        let binary = resolvedBinaryPath()
+        try LaunchAgent.installAndLoad(binaryPath: binary)
+        // Apply immediately as well, in case the agent takes a moment to launch.
+        let checks = try CursorRegistrar.applyCurrentAppearance()
+        let failed = checks.filter { !$0.verified }
+        if !failed.isEmpty {
+            fputs("cursoradmin: started, but read-back failed for \(failed.map(\.name).joined(separator: ", "))\n", stderr)
+        }
+    }
+
+    private static func stop() {
+        LaunchAgent.unloadAndRemove()
+        CursorRegistrar.restore()
+    }
+
+    private static func printStatus() {
+        let running = LaunchAgent.isLoaded()
+        print("cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"")
+    }
+
+    private static func printFullStatus() {
+        let running = LaunchAgent.isLoaded()
+        let appearance = AppearanceResolver.resolve()
+        let settings = SettingsStore.load()
+        let checks = running ? CursorRegistrar.verifyExpected() : []
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let versionString = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+
+        print("cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"")
+        if let pid = LaunchAgent.pid() {
+            print("cursoradmin:pid = \(pid)")
+        }
+        print("cursoradmin:macOS = \"\(versionString)\"")
+        print("cursoradmin:scale = \(CursorRegistrar.currentScale())")
+        print("cursoradmin:systemColorsReadable = \(appearance.system.readable ? "yes" : "no")")
+        if let error = appearance.system.readError {
+            print("cursoradmin:systemColorsError = \"\(escape(error))\"")
+        }
+        print("cursoradmin:fillColor = \"\(appearance.fill.hexString)\"")
+        print("cursoradmin:fillSource = \"\(appearance.fillSource)\"")
+        print("cursoradmin:outlineColor = \"\(appearance.outline.hexString)\"")
+        print("cursoradmin:outlineSource = \"\(appearance.outlineSource)\"")
+        print("cursoradmin:opacity = \(settings.opacity)")
+        if let width = settings.outlineWidth {
+            print("cursoradmin:outlineWidth = \(width)")
+        } else {
+            print("cursoradmin:outlineWidth = \"artwork\"")
+        }
+        print("cursoradmin:followSystemColors = \(settings.followSystemColors ? "yes" : "no")")
+        print("cursoradmin:registeredNames = \"\(CursorName.all.joined(separator: ","))\"")
+        if checks.isEmpty {
+            print("cursoradmin:verification = \"not applied\"")
+        } else {
+            for (index, check) in checks.enumerated() {
+                print("cursoradmin:verification:_array_index:\(index):name = \"\(check.name)\"")
+                print("cursoradmin:verification:_array_index:\(index):verified = \(check.verified ? "yes" : "no")")
+                print("cursoradmin:verification:_array_index:\(index):detail = \"\(escape(check.detail))\"")
+            }
+            let allOK = checks.allSatisfy(\.verified)
+            print("cursoradmin:verification = \"\(allOK ? "PASS" : "FAIL")\"")
+        }
+    }
+
+    private static func settings(_ args: [String]) throws {
+        if args.isEmpty {
+            printAllSettings()
+            return
+        }
+
+        let joined = args.joined(separator: " ")
+        if let eq = joined.range(of: "=") {
+            let key = String(joined[..<eq.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let value = String(joined[eq.upperBound...]).trimmingCharacters(in: .whitespaces)
+            try writeSetting(key: key, value: stripQuotes(value))
+            try printSetting(key)
+            if LaunchAgent.isLoaded() {
+                _ = try? CursorRegistrar.applyCurrentAppearance()
+            }
+            return
+        }
+
+        try printSetting(joined.trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func printAllSettings() {
+        for key in AppSettings.keys {
+            try? printSetting("cursor:\(key)")
+        }
+    }
+
+    private static func printSetting(_ rawKey: String) throws {
+        let key = normalizeKey(rawKey)
+        let settings = SettingsStore.load()
+        switch key {
+        case "followSystemColors":
+            print("cursor:followSystemColors = \(settings.followSystemColors ? "yes" : "no")")
+        case "fillColor":
+            print("cursor:fillColor = \"\(settings.fillColor?.hexString ?? "system")\"")
+        case "outlineColor":
+            print("cursor:outlineColor = \"\(settings.outlineColor?.hexString ?? "system")\"")
+        case "outlineWidth":
+            if let width = settings.outlineWidth {
+                print("cursor:outlineWidth = \(width)")
+            } else {
+                print("cursor:outlineWidth = \"artwork\"")
+            }
+        case "opacity":
+            print("cursor:opacity = \(settings.opacity)")
+        default:
+            throw CLIError.message("unknown setting \(rawKey)")
+        }
+    }
+
+    private static func writeSetting(key rawKey: String, value: String) throws {
+        let key = normalizeKey(rawKey)
+        var settings = SettingsStore.load()
+        let lowered = value.lowercased()
+        let follow = value.isEmpty || lowered == "system" || lowered == "artwork"
+
+        switch key {
+        case "followSystemColors":
+            if follow {
+                settings.followSystemColors = true
+            } else if ["yes", "true", "1"].contains(lowered) {
+                settings.followSystemColors = true
+            } else if ["no", "false", "0"].contains(lowered) {
+                settings.followSystemColors = false
+            } else {
+                throw CLIError.message("followSystemColors expects yes or no")
+            }
+        case "fillColor":
+            if follow {
+                settings.fillColor = nil
+            } else if let color = RGBAColor.parse(value) {
+                settings.fillColor = color
+            } else {
+                throw CLIError.message("fillColor expects #RRGGBB, #RRGGBBAA, or system")
+            }
+        case "outlineColor":
+            if follow {
+                settings.outlineColor = nil
+            } else if let color = RGBAColor.parse(value) {
+                settings.outlineColor = color
+            } else {
+                throw CLIError.message("outlineColor expects #RRGGBB, #RRGGBBAA, or system")
+            }
+        case "outlineWidth":
+            if follow {
+                settings.outlineWidth = nil
+            } else if let width = Double(value), width >= 0 {
+                settings.outlineWidth = width
+            } else {
+                throw CLIError.message("outlineWidth expects a number of points, or artwork")
+            }
+        case "opacity":
+            if follow {
+                settings.opacity = 1
+            } else if let opacity = Double(value), opacity >= 0, opacity <= 1 {
+                settings.opacity = opacity
+            } else {
+                throw CLIError.message("opacity expects a number from 0 to 1")
+            }
+        default:
+            throw CLIError.message("unknown setting \(rawKey)")
+        }
+        SettingsStore.save(settings)
+    }
+
+    private static func icon(_ args: [String]) throws {
+        let output = args.first.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("AppIcon.iconset", isDirectory: true)
+        try IconMaker.writeIconset(to: output)
+        print("cursoradmin:iconset = \"\(output.path)\"")
+    }
+
+    private static func preview() throws {
+        let appearance = AppearanceResolver.resolve()
+        let pointer = CursorRenderer.render(
+            try ArtworkLoader.loadPointer(),
+            fill: appearance.fill,
+            outline: appearance.outline,
+            opacity: appearance.opacity,
+            outlineWidth: appearance.outlineWidth
+        )
+        let beam = CursorRenderer.render(
+            try ArtworkLoader.loadBeam(),
+            fill: appearance.fill,
+            outline: appearance.outline,
+            opacity: appearance.opacity,
+            outlineWidth: appearance.outlineWidth
+        )
+        let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        try CursorRenderer.writePreviewPNG(pointer.images[3], to: dir.appendingPathComponent("preview-pointer.png"))
+        try CursorRenderer.writePreviewPNG(beam.images[3], to: dir.appendingPathComponent("preview-beam.png"))
+        print("cursoradmin:previewPointer = \"preview-pointer.png\"")
+        print("cursoradmin:previewBeam = \"preview-beam.png\"")
+    }
+
+    private static func normalizeKey(_ raw: String) -> String {
+        var key = raw.trimmingCharacters(in: .whitespaces)
+        if key.hasPrefix("cursor:") {
+            key.removeFirst("cursor:".count)
+        }
+        if key.hasPrefix("cursoradmin:") {
+            key.removeFirst("cursoradmin:".count)
+        }
+        return key
+    }
+
+    private static func stripQuotes(_ value: String) -> String {
+        var text = value.trimmingCharacters(in: .whitespaces)
+        if text.count >= 2, text.hasPrefix("\""), text.hasSuffix("\"") {
+            text.removeFirst()
+            text.removeLast()
+        }
+        return text
+    }
+
+    private static func resolvedBinaryPath() -> String {
+        let arg0 = CommandLine.arguments[0]
+        let raw: String
+        if arg0.hasPrefix("/") {
+            raw = arg0
+        } else {
+            let cwd = FileManager.default.currentDirectoryPath
+            let candidate = URL(fileURLWithPath: cwd).appendingPathComponent(arg0).path
+            raw = FileManager.default.isExecutableFile(atPath: candidate) ? candidate : arg0
+        }
+        // Prefer the real binary inside cursoradmin.app so Login Items can
+        // associate the LaunchAgent with the bundle icon.
+        return URL(fileURLWithPath: raw).resolvingSymlinksInPath().path
+    }
+
+    private static func escape(_ value: String) -> String {
+        value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func printHelp() {
+        print("""
+        cursoradmin start
+        cursoradmin stop
+        cursoradmin status
+        cursoradmin fullstatus
+        cursoradmin settings
+        cursoradmin settings cursor:fillColor
+        cursoradmin settings cursor:fillColor = "#8e8e8e99"
+        cursoradmin help
+
+        Settings keys: followSystemColors, fillColor, outlineColor, outlineWidth, opacity.
+        Write an empty value or "system" to follow System Settings.
+        """)
+    }
+}
