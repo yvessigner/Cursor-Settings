@@ -121,6 +121,11 @@ enum CLI {
         print("cursoradmin:scale = \(CursorRegistrar.currentScale())")
         print("cursoradmin:pointerScale = \(settings.scale)")
         print("cursoradmin:sidebarIcons = \"\(settings.sidebarIcons)\"")
+        print("cursoradmin:shadow = \(settings.shadow ? "yes" : "no")")
+        print("cursoradmin:shadowOpacity = \(settings.shadowOpacity)")
+        print("cursoradmin:shadowBlur = \(settings.shadowBlur)")
+        print("cursoradmin:shadowOffsetX = \(settings.shadowOffsetX)")
+        print("cursoradmin:shadowOffsetY = \(settings.shadowOffsetY)")
         print("cursoradmin:systemColorsReadable = \(appearance.system.readable ? "yes" : "no")")
         if let error = appearance.system.readError {
             print("cursoradmin:systemColorsError = \"\(escape(error))\"")
@@ -170,7 +175,7 @@ enum CLI {
 
         let joined = args.joined(separator: " ")
         // "cursoradmin settings sidebarIcons monochrome": a key and a value separated by a space.
-        if !joined.contains("="), args.count >= 2, (normalizeKey(args[0]) == "sidebarIcons" || normalizeKey(args[0]).hasPrefix("cursor.")) {
+        if !joined.contains("="), args.count >= 2, (normalizeKey(args[0]) == "sidebarIcons" || normalizeKey(args[0]).hasPrefix("shadow") || normalizeKey(args[0]).hasPrefix("cursor.")) {
             try writeSetting(key: args[0], value: stripQuotes(args.dropFirst().joined(separator: " ")))
             try printSetting(args[0])
             return
@@ -229,6 +234,16 @@ enum CLI {
             print("cursor:\(cursorKey) = \"\(settings.assignment(for: type))\"")
         case "sidebarIcons":
             print("cursor:sidebarIcons = \"\(settings.sidebarIcons)\"")
+        case "shadow":
+            print("cursor:shadow = \(settings.shadow ? "yes" : "no")")
+        case "shadowOpacity":
+            print("cursor:shadowOpacity = \(settings.shadowOpacity)")
+        case "shadowBlur":
+            print("cursor:shadowBlur = \(settings.shadowBlur)")
+        case "shadowOffsetX":
+            print("cursor:shadowOffsetX = \(settings.shadowOffsetX)")
+        case "shadowOffsetY":
+            print("cursor:shadowOffsetY = \(settings.shadowOffsetY)")
         default:
             throw CLIError.message("unknown setting \(rawKey)")
         }
@@ -304,7 +319,7 @@ enum CLI {
                 if type.id == "arrow" { settings.shape = "triangle" }
             } else if lowered == "system" {
                 settings.setAssignment("system", for: type)
-            } else if lowered == "triangle" || (lowered == "dot" && type.id == "arrow") || (lowered == "beam" && type.id == "ibeam") {
+            } else if lowered == "triangle" || (lowered == "dot" && type.id == "arrow") || (lowered == "beam" && type.id == "ibeam") || lowered == "classic" {
                 settings.setAssignment(lowered, for: type)
             } else if value.hasPrefix("/") || value.hasPrefix("~/") {
                 let path = value.hasPrefix("~/") ? NSHomeDirectory() + String(value.dropFirst(1)) : value
@@ -313,20 +328,20 @@ enum CLI {
                 }
                 settings.setAssignment(path, for: type)
             } else {
-                throw CLIError.message("\(cursorKey) expects triangle, system, default, or an absolute path to an SVG file")
+                throw CLIError.message("\(cursorKey) expects triangle, classic, system, default, or an absolute path to an SVG file")
             }
         case "shape":
             settings.cursorAssignments.removeValue(forKey: "arrow")
             if value.isEmpty || ["artwork", "default", "triangle"].contains(lowered) {
                 settings.shape = "triangle"
-            } else if ["dot"].contains(lowered) {
+            } else if ["dot", "classic"].contains(lowered) {
                 settings.shape = lowered
             } else if value.hasPrefix("/") {
                 settings.shape = value
             } else if value.hasPrefix("~/") {
                 settings.shape = NSHomeDirectory() + String(value.dropFirst(1))
             } else {
-                throw CLIError.message("shape expects triangle, dot, or an absolute path to an SVG file (artwork or default resets to triangle)")
+                throw CLIError.message("shape expects triangle, dot, classic, or an absolute path to an SVG file (artwork or default resets to triangle)")
             }
         case "scale":
             if value.isEmpty || ["default", "system", "artwork"].contains(lowered) {
@@ -346,6 +361,48 @@ enum CLI {
                 settings.opacity = opacity
             } else {
                 throw CLIError.message("opacity expects a number from 0 to 1")
+            }
+        case "shadow":
+            if follow || ["yes", "true", "1", "on"].contains(lowered) {
+                settings.shadow = true
+            } else if ["no", "false", "0", "off"].contains(lowered) {
+                settings.shadow = false
+            } else {
+                throw CLIError.message("shadow expects yes or no")
+            }
+        case "shadowOpacity":
+            if follow || lowered == "default" {
+                settings.shadowOpacity = AppSettings.defaultShadowOpacity
+            } else if let v = Double(value), v >= 0, v <= 1 {
+                settings.shadowOpacity = v
+            } else if let v = Double(value.replacingOccurrences(of: "%", with: "")), value.hasSuffix("%"), v >= 0, v <= 100 {
+                settings.shadowOpacity = v / 100
+            } else {
+                throw CLIError.message("shadowOpacity expects a number from 0 to 1 (or 0% to 100%)")
+            }
+        case "shadowBlur":
+            if follow || lowered == "default" {
+                settings.shadowBlur = AppSettings.defaultShadowBlur
+            } else if let v = Double(value), v >= 0, v <= 3 {
+                settings.shadowBlur = v
+            } else {
+                throw CLIError.message("shadowBlur expects a Gaussian sigma in points from 0 to 3")
+            }
+        case "shadowOffsetX":
+            if follow || lowered == "default" {
+                settings.shadowOffsetX = AppSettings.defaultShadowOffsetX
+            } else if let v = Double(value), v >= -2, v <= 2 {
+                settings.shadowOffsetX = v
+            } else {
+                throw CLIError.message("shadowOffsetX expects points from -2 to 2 (positive is right)")
+            }
+        case "shadowOffsetY":
+            if follow || lowered == "default" {
+                settings.shadowOffsetY = AppSettings.defaultShadowOffsetY
+            } else if let v = Double(value), v >= -2, v <= 2 {
+                settings.shadowOffsetY = v
+            } else {
+                throw CLIError.message("shadowOffsetY expects points from -2 to 2 (positive is down)")
             }
         case "sidebarIcons":
             if follow || ["colored", "color", "colour"].contains(lowered) {

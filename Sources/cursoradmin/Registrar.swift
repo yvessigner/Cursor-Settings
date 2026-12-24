@@ -127,6 +127,8 @@ enum CursorRegistrar {
             artwork = beam
         case "dot":
             artwork = ArtworkLoader.dot()
+        case "classic":
+            artwork = ArtworkLoader.classicArrow()
         case "triangle":
             guard let triangle = try? ArtworkLoader.loadPointer() else { return nil }
             artwork = triangle

@@ -17,7 +17,7 @@ struct ResolvedShape {
 }
 
 enum ShapeResolver {
-    static let builtins = ["triangle", "dot"]
+    static let builtins = ["triangle", "dot", "classic"]
     private static var lastLoggedError: String?
 
     static func resolve(settings: AppSettings = SettingsStore.load()) -> ResolvedShape {
@@ -33,12 +33,16 @@ enum ShapeResolver {
                 return ResolvedShape(requested: requested.isEmpty ? "triangle" : requested, effective: "triangle",
                                      source: "builtin", error: nil, artwork: try ArtworkLoader.loadPointer())
             }
+            if lowered == "classic" {
+                return ResolvedShape(requested: requested, effective: "classic", source: "builtin", error: nil,
+                                     artwork: ArtworkLoader.classicArrow())
+            }
             if lowered == "dot" {
                 return ResolvedShape(requested: requested, effective: "dot", source: "builtin", error: nil,
                                      artwork: ArtworkLoader.dot())
             }
             guard requested.hasPrefix("/") else {
-                throw ArtworkError.parse("shape must be triangle, dot, or an absolute path to an SVG file")
+                throw ArtworkError.parse("shape must be triangle, dot, classic, or an absolute path to an SVG file")
             }
             let artwork = try ArtworkLoader.loadCustom(path: requested)
             return ResolvedShape(requested: requested, effective: requested, source: "custom", error: nil, artwork: artwork)
@@ -89,6 +93,51 @@ enum ShapeResolver {
 }
 
 extension ArtworkLoader {
+    /// The classic pointy macOS arrow, traced from the system cursor geometry:
+    /// black fill with a white border about 1 pt wide. Coordinates are points
+    /// in a 24 pt box. Hotspot near the tip, as on the system cursor (4, 4).
+    static func classicArrow() -> CursorArtwork {
+        let outline = CGMutablePath()
+        outline.move(to: CGPoint(x: 3.9, y: 2.4))
+        outline.addLine(to: CGPoint(x: 15.3, y: 13.8))
+        outline.addLine(to: CGPoint(x: 10.9, y: 13.8))
+        outline.addLine(to: CGPoint(x: 12.8, y: 18.8))
+        outline.addQuadCurve(to: CGPoint(x: 12.3, y: 19.2), control: CGPoint(x: 12.8, y: 19.1))
+        outline.addLine(to: CGPoint(x: 9.6, y: 20.4))
+        outline.addQuadCurve(to: CGPoint(x: 9.2, y: 20.1), control: CGPoint(x: 9.3, y: 20.5))
+        outline.addLine(to: CGPoint(x: 7.1, y: 15.1))
+        outline.addLine(to: CGPoint(x: 3.9, y: 18.1))
+        outline.closeSubpath()
+        // Inner subpath: the outline is the ring between the outer shape and the
+        // fill, drawn with the even-odd rule.
+        outline.move(to: CGPoint(x: 4.9, y: 4.8))
+        outline.addLine(to: CGPoint(x: 12.9, y: 12.8))
+        outline.addLine(to: CGPoint(x: 9.3, y: 12.9))
+        outline.addLine(to: CGPoint(x: 11.5, y: 18.2))
+        outline.addLine(to: CGPoint(x: 9.8, y: 19.0))
+        outline.addLine(to: CGPoint(x: 7.3, y: 13.4))
+        outline.addLine(to: CGPoint(x: 4.9, y: 15.7))
+        outline.closeSubpath()
+
+        let fill = CGMutablePath()
+        fill.move(to: CGPoint(x: 4.9, y: 4.8))
+        fill.addLine(to: CGPoint(x: 12.9, y: 12.8))
+        fill.addLine(to: CGPoint(x: 9.3, y: 12.9))
+        fill.addLine(to: CGPoint(x: 11.5, y: 18.2))
+        fill.addLine(to: CGPoint(x: 9.8, y: 19.0))
+        fill.addLine(to: CGPoint(x: 7.3, y: 13.4))
+        fill.addLine(to: CGPoint(x: 4.9, y: 15.7))
+        fill.closeSubpath()
+
+        return CursorArtwork(
+            fill: fill,
+            outline: outline,
+            viewBox: CGSize(width: 24, height: 24),
+            pointSize: ArtworkLoader.pointerPointSize,
+            hotspot: CGPoint(x: 4, y: 4)
+        )
+    }
+
     /// iPadOS-style filled circle with a ring outline, centered, hotspot at the center.
     /// The outer diameter (about 19 pt of the 24 pt box) is close to the triangle's size.
     static func dot() -> CursorArtwork {

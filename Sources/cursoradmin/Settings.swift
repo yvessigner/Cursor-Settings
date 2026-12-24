@@ -176,6 +176,15 @@ struct AppSettings: Equatable {
     /// triangle, dot, beam (I-beam artwork) or an absolute SVG path.
     /// A missing key means the type's default. The arrow follows "shape".
     var cursorAssignments: [String: String]
+    /// Drop shadow baked into the cursor images.
+    var shadow: Bool
+    /// Shadow opacity, 0...1.
+    var shadowOpacity: Double
+    /// Shadow blur, Gaussian sigma in points.
+    var shadowBlur: Double
+    /// Shadow offset in points: x to the right, y down.
+    var shadowOffsetX: Double
+    var shadowOffsetY: Double
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -188,8 +197,18 @@ struct AppSettings: Equatable {
         shape: "triangle",
         scale: 1,
         sidebarIcons: "colored",
-        cursorAssignments: [:]
+        cursorAssignments: [:],
+        shadow: true,
+        shadowOpacity: 0.42,
+        shadowBlur: 0.6,
+        shadowOffsetX: 0.2,
+        shadowOffsetY: 0.4
     )
+
+    static let defaultShadowOpacity = 0.42
+    static let defaultShadowBlur = 0.6
+    static let defaultShadowOffsetX = 0.2
+    static let defaultShadowOffsetY = 0.4
 
     static let minimumScale = 1.0
     static let maximumScale = 4.0
@@ -210,6 +229,11 @@ struct AppSettings: Equatable {
         "shape",
         "scale",
         "sidebarIcons"
+        "shadow",
+        "shadowOpacity",
+        "shadowBlur",
+        "shadowOffsetX",
+        "shadowOffsetY"
     ] + CursorType.all.map { "cursor." + $0.id }
 
     var monochromeSidebarIcons: Bool { sidebarIcons == "monochrome" }
@@ -221,6 +245,7 @@ struct AppSettings: Equatable {
             let lowered = shape.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if shape.hasPrefix("/") { return shape }
             if lowered == "dot" { return "dot" }
+            if lowered == "classic" { return "classic" }
             return "triangle"
         }
         if let saved = cursorAssignments[type.id], !saved.isEmpty { return saved }
@@ -285,6 +310,21 @@ enum SettingsStore {
         if let saved = defaults.dictionary(forKey: "cursorAssignments") as? [String: String] {
             settings.cursorAssignments = saved
         }
+        if defaults.object(forKey: "shadow") != nil {
+            settings.shadow = defaults.bool(forKey: "shadow")
+        }
+        if defaults.object(forKey: "shadowOpacity") != nil {
+            settings.shadowOpacity = min(1, max(0, defaults.double(forKey: "shadowOpacity")))
+        }
+        if defaults.object(forKey: "shadowBlur") != nil {
+            settings.shadowBlur = min(3, max(0, defaults.double(forKey: "shadowBlur")))
+        }
+        if defaults.object(forKey: "shadowOffsetX") != nil {
+            settings.shadowOffsetX = min(2, max(-2, defaults.double(forKey: "shadowOffsetX")))
+        }
+        if defaults.object(forKey: "shadowOffsetY") != nil {
+            settings.shadowOffsetY = min(2, max(-2, defaults.double(forKey: "shadowOffsetY")))
+        }
         return settings
     }
 
@@ -329,6 +369,11 @@ enum SettingsStore {
         } else {
             defaults.set(settings.cursorAssignments, forKey: "cursorAssignments")
         }
+        defaults.set(settings.shadow, forKey: "shadow")
+        defaults.set(settings.shadowOpacity, forKey: "shadowOpacity")
+        defaults.set(settings.shadowBlur, forKey: "shadowBlur")
+        defaults.set(settings.shadowOffsetX, forKey: "shadowOffsetX")
+        defaults.set(settings.shadowOffsetY, forKey: "shadowOffsetY")
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)
         DistributedNotificationCenter.default().postNotificationName(

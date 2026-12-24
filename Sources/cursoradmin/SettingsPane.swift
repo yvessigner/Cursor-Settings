@@ -1186,6 +1186,30 @@ struct SettingsPane: View {
                     }
                 }
             }
+            Section("Shadow") {
+                Toggle(isOn: Binding(
+                    get: { model.settings.shadow },
+                    set: { value in model.update { $0.shadow = value } }
+                )) {
+                    Text("Shadow")
+                }
+                ShadowSliderRow(model: model, title: "Opacity", keyPath: \.shadowOpacity, range: 0...1, step: 0.01, scale: 100, suffix: "%", decimals: 0)
+                ShadowSliderRow(model: model, title: "Blur", keyPath: \.shadowBlur, range: 0...3, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
+                ShadowSliderRow(model: model, title: "Offset X", keyPath: \.shadowOffsetX, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
+                ShadowSliderRow(model: model, title: "Offset Y (down)", keyPath: \.shadowOffsetY, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
+                HStack {
+                    Spacer()
+                    Button("Reset shadow") {
+                        model.update {
+                            $0.shadow = true
+                            $0.shadowOpacity = AppSettings.defaultShadowOpacity
+                            $0.shadowBlur = AppSettings.defaultShadowBlur
+                            $0.shadowOffsetX = AppSettings.defaultShadowOffsetX
+                            $0.shadowOffsetY = AppSettings.defaultShadowOffsetY
+                        }
+                    }
+                }
+            }
             Section("Cursors") {
                 ForEach(CursorType.all, id: \.id) { type in
                     LabeledContent(type.title) {
@@ -1664,6 +1688,7 @@ struct CursorAssignmentPopup: NSViewRepresentable {
         popup.addItem(withTitle: "System default")
         popup.addItem(withTitle: "Triangle")
         if type.id == "arrow" { popup.addItem(withTitle: "Dot") }
+        popup.addItem(withTitle: "Classic arrow")
         if type.id == "ibeam" { popup.addItem(withTitle: "I-beam") }
         popup.menu?.addItem(.separator())
         popup.addItem(withTitle: "Custom SVG…")
@@ -1681,6 +1706,7 @@ struct CursorAssignmentPopup: NSViewRepresentable {
         case "system": popup.selectItem(withTitle: "System default")
         case "triangle": popup.selectItem(withTitle: "Triangle")
         case "dot": popup.selectItem(withTitle: "Dot")
+        case "classic": popup.selectItem(withTitle: "Classic arrow")
         case "beam": popup.selectItem(withTitle: "I-beam")
         default:
             popup.selectItem(withTitle: "Custom SVG…")
@@ -1717,6 +1743,7 @@ struct CursorAssignmentPopup: NSViewRepresentable {
             switch title {
             case "Triangle": value = "triangle"
             case "Dot": value = "dot"
+            case "Classic arrow": value = "classic"
             case "I-beam": value = "beam"
             default: value = "system"
             }
@@ -1730,7 +1757,7 @@ struct ShapePopup: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSPopUpButton {
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-        popup.addItems(withTitles: ["Triangle", "Dot"])
+        popup.addItems(withTitles: ["Triangle", "Dot", "Classic arrow"])
         popup.menu?.addItem(.separator())
         popup.addItem(withTitle: "Custom SVG…")
         popup.target = context.coordinator
@@ -1745,6 +1772,8 @@ struct ShapePopup: NSViewRepresentable {
             popup.selectItem(withTitle: "Triangle")
         case "dot":
             popup.selectItem(withTitle: "Dot")
+        case "classic":
+            popup.selectItem(withTitle: "Classic arrow")
         default:
             popup.selectItem(withTitle: "Custom SVG…")
             popup.toolTip = model.settings.shape
@@ -1763,7 +1792,7 @@ struct ShapePopup: NSViewRepresentable {
                 model.importingSVG = true
                 return
             }
-            let value = title.lowercased()
+            let value = title == "Classic arrow" ? "classic" : title.lowercased()
             model.update { $0.shape = value }
         }
     }
@@ -1977,5 +2006,67 @@ final class ActivatingColorWell: NSColorWell {
         let panel = NSColorPanel.shared
         panel.orderFrontRegardless()
         panel.makeKey()
+    }
+}
+
+/// One shadow slider row: slider, numeric field and stepper, styled like Pointer size.
+struct ShadowSliderRow: View {
+    @ObservedObject var model: PaneModel
+    let title: String
+    let keyPath: WritableKeyPath<AppSettings, Double>
+    let range: ClosedRange<Double>
+    let step: Double
+    /// Display multiplier (100 for a percentage).
+    let scale: Double
+    let suffix: String
+    let decimals: Int
+
+    private func rounded(_ value: Double) -> Double {
+        let clamped = min(range.upperBound, max(range.lowerBound, value))
+        return (clamped * 100).rounded() / 100
+    }
+
+    var body: some View {
+        let current = model.settings[keyPath: keyPath]
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Slider(
+                    value: Binding(
+                        get: { current },
+                        set: { value in
+                            let v = rounded(value)
+                            model.update { $0[keyPath: keyPath] = v }
+                        }
+                    ),
+                    in: range
+                )
+                .frame(width: 220)
+                NumericEntry(
+                    value: current * scale,
+                    suffix: suffix,
+                    decimals: decimals,
+                    placeholder: nil,
+                    onCommit: { typed in
+                        guard let typed else { return }
+                        let v = rounded(typed / scale)
+                        model.update { $0[keyPath: keyPath] = v }
+                    },
+                    onNudge: { direction, big in
+                        let v = rounded(current + Double(direction) * step * (big ? 5 : 1))
+                        model.update { $0[keyPath: keyPath] = v }
+                    }
+                )
+                .frame(width: 62, height: 22)
+                Stepper("", value: Binding(
+                    get: { current },
+                    set: { value in
+                        let v = rounded(value)
+                        model.update { $0[keyPath: keyPath] = v }
+                    }
+                ), in: range, step: step)
+                .labelsHidden()
+            }
+        }
+        .disabled(!model.settings.shadow)
     }
 }
