@@ -9,10 +9,27 @@ BUNDLE := cursoradmin.app
 DMG_ROOT := .build/dmg
 DMG := .build/cursoradmin.dmg
 
-.PHONY: build icon app install uninstall dmg clean
+.PHONY: build icon app install uninstall dmg clean check-sdk
+
+# Minimum macOS (same as Package.swift) and the SDK the binary is stamped with.
+MINOS := 13.0
+SDKVER := $(shell xcrun --show-sdk-version)
 
 build:
 	swift build -c release
+	@# SwiftPM stamps the binary with sdk = minos (13.0). macOS then treats the app
+	@# as linked against the macOS 13 SDK and uses the legacy appearance (small,
+	@# old-style traffic lights). Stamp the SDK that was actually used instead.
+	@# This runs before the binary is copied into the .app and signed.
+	xcrun vtool -set-build-version macos $(MINOS) $(SDKVER) -replace -output "$(BINARY).tmp" "$(BINARY)"
+	mv "$(BINARY).tmp" "$(BINARY)"
+	@vtool -show-build "$(BINARY)" | grep -E 'minos|sdk' | tr '\n' ' ' | sed 's/^/Build version: /'
+	@echo
+
+check-sdk: app
+	@echo "Binary in the app bundle:"
+	@vtool -show-build ".build/$(BUNDLE)/Contents/MacOS/cursoradmin"
+	@echo "Expected: minos $(MINOS), sdk $(SDKVER)"
 
 icon: build
 	rm -rf "$(ICONSET)"

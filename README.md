@@ -154,4 +154,6 @@ The exit code is 0 when no step failed, and 1 otherwise. When Uninstall is chose
 
 Registration uses the same private CoreGraphics calls as Mousecape. On macOS 26 and later the arrow is registered as both `com.apple.coregraphics.Arrow` and `com.apple.coregraphics.ArrowS`, and the beam as `com.apple.coregraphics.IBeam`, `com.apple.coregraphics.IBeamS`, and `com.apple.cursor.26`. A success code alone is not trusted; each cursor is read back.
 
+SDK version stamp: SwiftPM builds with the deployment target from `Package.swift` (macOS 13) and stamps the binary with `sdk 13.0` as well. macOS then runs the app as if it were linked against the macOS 13 SDK and uses the legacy appearance, for example small, old-style traffic lights in the Colors panel. `make build` therefore restamps the binary after `swift build`, before it is copied into the app and signed: `vtool -set-build-version macos 13.0 <SDK version from xcrun --show-sdk-version> -replace`. The minimum stays macOS 13. The build prints the resulting `minos` and `sdk`, and `make check-sdk` shows them for the binary inside the built app. Check an installed copy with `vtool -show-build /Applications/cursoradmin.app/Contents/MacOS/cursoradmin`.
+
 This tool is for personal use on one Mac. The disk image is ad-hoc signed and is not notarized.
