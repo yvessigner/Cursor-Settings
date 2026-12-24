@@ -497,6 +497,71 @@ struct SidebarTile: View {
     }
 }
 
+/// One sidebar row: 28 pt tall, 20 pt tile, 13 pt regular label. The selection
+/// is a rounded rectangle inset from the sidebar edges: accent with white text
+/// when the window is active, gray otherwise.
+struct SidebarRow: View {
+    let item: SidebarItem
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.controlActiveState) private var activeState
+
+    var body: some View {
+        let active = activeState != .inactive
+        Button(action: action) {
+            HStack(spacing: 8) {
+                SidebarTile(item: item)
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .foregroundColor(selected && active ? .white : .primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selected ? (active ? Color.accentColor : Color.gray.opacity(0.35)) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 9)
+    }
+}
+
+/// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
+struct SidebarSearchField: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = "Search"
+        field.controlSize = .regular
+        field.delegate = context.coordinator
+        field.sendsSearchStringImmediately = true
+        field.sendsWholeSearchString = false
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.owner = self
+        if field.stringValue != text, field.currentEditor() == nil {
+            field.stringValue = text
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var owner: SidebarSearchField
+        init(owner: SidebarSearchField) { self.owner = owner }
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            owner.text = field.stringValue
+        }
+    }
+}
+
 // MARK: - Pane
 
 struct SettingsPane: View {
@@ -525,19 +590,36 @@ struct SettingsPane: View {
         VStack(spacing: 0) {
             accountRow
                 .padding(.top, 30)
-            List(selection: selectionBinding) {
-                ForEach(visibleItems) { item in
-                    Label {
-                        Text(item.title)
-                    } icon: {
-                        SidebarTile(item: item)
+            SidebarSearchField(text: $navigation.search)
+                .frame(height: 24)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { index, group in
+                        if index > 0 {
+                            Spacer().frame(height: 11)
+                        }
+                        ForEach(group) { item in
+                            SidebarRow(item: item, selected: navigation.selection == item) {
+                                navigation.select(item)
+                            }
+                        }
                     }
-                    .tag(item)
                 }
+                .padding(.top, 10)
+                .padding(.bottom, 10)
             }
-            .listStyle(.sidebar)
         }
-        .searchable(text: $navigation.search, placement: .sidebar, prompt: "Search")
+    }
+
+    /// Sidebar groups, like System Settings: Pointer and Colors, then Status,
+    /// then Advanced and About. The search filters the items.
+    private var sidebarGroups: [[SidebarItem]] {
+        let visible = visibleItems
+        return [[SidebarItem.pointer, .colors], [.status], [.advanced, .about]]
+            .map { group in group.filter { visible.contains($0) } }
+            .filter { !$0.isEmpty }
     }
 
     /// Like the Apple Account row at the top of the System Settings sidebar.
@@ -625,19 +707,19 @@ struct SettingsPane: View {
 
     private var pointerPane: some View {
         Form {
-            Section("Pointer") {
+            Section {
                 LabeledContent("Shape") {
-                    HStack(spacing: 10) {
-                        ShapePopup(model: model)
-                            .frame(width: 150)
-                        if let preview = model.preview {
-                            let side = 36 * CGFloat(0.5 + 0.5 * AppSettings.clampScale(model.settings.scale))
-                            Image(nsImage: preview)
-                                .resizable()
-                                .interpolation(.high)
-                                .frame(width: side, height: side)
-                                .frame(width: 72, height: 72)
-                        }
+                    ShapePopup(model: model)
+                        .frame(width: 150)
+                }
+                if let preview = model.preview {
+                    let side = 36 * CGFloat(0.5 + 0.5 * AppSettings.clampScale(model.settings.scale))
+                    LabeledContent("Preview") {
+                        Image(nsImage: preview)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: side, height: side)
+                            .frame(width: 72, height: 72)
                     }
                 }
                 if let error = model.shapeError {
@@ -802,7 +884,7 @@ struct SettingsPane: View {
 
     private var advancedPane: some View {
         Form {
-            Section("Advanced") {
+            Section {
                 Toggle(isOn: Binding(
                     get: { model.settings.forceRefresh },
                     set: { value in model.update { $0.forceRefresh = value } }
