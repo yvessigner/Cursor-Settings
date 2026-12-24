@@ -11,12 +11,45 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
     private var distributedTokens: [NSObjectProtocol] = []
     private var lastSystemSize: Double?
     private var signalSources: [DispatchSourceSignal] = []
+    private var refreshWork: DispatchWorkItem?
+    /// The System Settings pointer values (fill, outline, size, customized flag)
+    /// as last seen. The scale nudge used to redraw the cursor may itself make
+    /// the system announce a pointer settings change; a notification that comes
+    /// with no change in these values is ignored so it cannot start a loop.
+    private var lastSystemValues: SystemValues?
     private let observedKeys = [
         SystemPointerSettings.fillKey,
         SystemPointerSettings.outlineKey,
         SystemPointerSettings.sizeKey,
         CustomizedFlag.key
     ]
+
+
+    private struct SystemValues: Equatable {
+        var fill: RGBAColor
+        var outline: RGBAColor
+        var size: Double
+        var customized: Bool?
+    }
+
+    private static func readSystemValues() -> SystemValues {
+        let system = SystemPointerSettings.read()
+        return SystemValues(
+            fill: system.fill,
+            outline: system.outline,
+            size: system.size,
+            customized: CustomizedFlag.readFlag()
+        )
+    }
+
+    /// True when a system pointer notification arrived but none of the pointer
+    /// values changed since they were last seen.
+    private func systemValuesUnchanged() -> Bool {
+        let now = CursorDaemon.readSystemValues()
+        defer { lastSystemValues = now }
+        guard let last = lastSystemValues else { return false }
+        return last == now
+    }
 
     func run() {
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -96,6 +129,7 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
         watchPreferencesFile()
 
         lastSystemSize = SystemPointerSettings.read().size
+        lastSystemValues = CursorDaemon.readSystemValues()
         updatePollTimer()
     }
 
@@ -115,6 +149,7 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
 
     private func settingsDidChange() {
         lastSystemSize = SystemPointerSettings.read().size
+        lastSystemValues = CursorDaemon.readSystemValues()
         updatePollTimer()
         scheduleReapply(reason: "distributed:local.cursoradmin.settingsDidChange", delay: 0.35)
     }
@@ -122,6 +157,7 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
     // System pointer notifications do not say which key changed. While system
     // colors are not followed, only react when the pointer size changed.
     private func systemPointerDidChange(reason: String) {
+        if systemValuesUnchanged() { return }
         if !SettingsStore.load().followSystemColors {
             let size = SystemPointerSettings.read().size
             if size == lastSystemSize { return }
@@ -138,6 +174,7 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
         change: [NSKeyValueChangeKey: Any]?,
         context: UnsafeMutableRawPointer?
     ) {
+        if systemValuesUnchanged() { return }
         if keyPath == SystemPointerSettings.sizeKey {
             lastSystemSize = SystemPointerSettings.read().size
         } else if !SettingsStore.load().followSystemColors {
@@ -175,6 +212,7 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
             let failed = checks.filter { !$0.verified }
             if failed.isEmpty {
                 log("reapplied (\(reason)); read-back ok; \(flagSummary)")
+                refreshOnScreen(reason: reason)
             } else {
                 log("reapplied (\(reason)); read-back failed for \(failed.map(\.name).joined(separator: ", ")); \(flagSummary)")
                 // Accessibility may rebuild its own cursors just after a color change.
@@ -194,12 +232,26 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
             let failed = checks.filter { !$0.verified }
             if failed.isEmpty {
                 log("retry ok (\(reason))")
+                refreshOnScreen(reason: "retry " + reason)
             } else {
                 log("retry still failing (\(reason)): \(failed.map(\.name).joined(separator: ", "))")
             }
         } catch {
             log("retry failed (\(reason)): \(error)")
         }
+    }
+
+    /// Redraws the cursor on screen shortly after a successful reapply, once
+    /// the window server has taken the new images.
+    private func refreshOnScreen(reason: String) {
+        refreshWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let summary = CursorRefresh.refreshAfterApply(reason: reason)
+            self.log("\(summary) (\(reason))")
+        }
+        refreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
     }
 
     private func reapplyIfDrifted() {

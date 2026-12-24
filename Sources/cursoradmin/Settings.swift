@@ -159,6 +159,8 @@ struct AppSettings: Equatable {
     /// Experiment: clear com.apple.universalaccess cursorIsCustomized while
     /// followSystemColors is yes, so System Settings colors can be used.
     var overrideCustomizedFlag: Bool
+    /// Redraw the cursor on screen after each successful reapply.
+    var forceRefresh: Bool
     var fillColor: RGBAColor?
     var outlineColor: RGBAColor?
     var outlineWidth: Double?
@@ -167,6 +169,7 @@ struct AppSettings: Equatable {
     static let `default` = AppSettings(
         followSystemColors: true,
         overrideCustomizedFlag: true,
+        forceRefresh: true,
         fillColor: nil,
         outlineColor: nil,
         outlineWidth: nil,
@@ -176,6 +179,7 @@ struct AppSettings: Equatable {
     static let keys = [
         "followSystemColors",
         "overrideCustomizedFlag",
+        "forceRefresh",
         "fillColor",
         "outlineColor",
         "outlineWidth",
@@ -194,6 +198,9 @@ enum SettingsStore {
         }
         if defaults.object(forKey: "overrideCustomizedFlag") != nil {
             settings.overrideCustomizedFlag = defaults.bool(forKey: "overrideCustomizedFlag")
+        }
+        if defaults.object(forKey: "forceRefresh") != nil {
+            settings.forceRefresh = defaults.bool(forKey: "forceRefresh")
         }
         if let hex = defaults.string(forKey: "fillColor") {
             settings.fillColor = RGBAColor.parse(hex)
@@ -214,6 +221,7 @@ enum SettingsStore {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.set(settings.followSystemColors, forKey: "followSystemColors")
         defaults.set(settings.overrideCustomizedFlag, forKey: "overrideCustomizedFlag")
+        defaults.set(settings.forceRefresh, forKey: "forceRefresh")
         if let fill = settings.fillColor {
             defaults.set(fill.hexString, forKey: "fillColor")
         } else {

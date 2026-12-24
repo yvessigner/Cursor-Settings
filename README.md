@@ -64,6 +64,7 @@ Settings keys:
 - `outlineColor` — `#RRGGBB`, `#RRGGBBAA`, or `system`
 - `outlineWidth` — outline thickness in points, or `artwork`
 - `opacity` — `0` to `1`
+- `forceRefresh` — `yes` or `no` (default `yes`): after each successful reapply, make the window server redraw the cursor on screen, so new colors show without moving the pointer to another window
 
 Writing an empty value or `system` follows System Settings again. A translucent gray fill such as `#8e8e8e99` gives the iPad look.
 
@@ -77,6 +78,10 @@ cursoradmin fullstatus
 ```
 
 `fullstatus` shows the flag, the saved original, and the daemon's last report: Full Disk Access as seen by the daemon, the flag before and after the write, whether `CFPreferencesSynchronize` succeeded, and whether the read-back is 0. The flag values in the report are read straight from `~/Library/Preferences/com.apple.universalaccess.plist`, not from the preferences cache, and `writeSucceeded` is `yes` only when the synchronize succeeded and the file shows the expected value. `cursoradmin:cursorIsCustomized:onDisk` shows the same file read. The daemon log is `~/Library/Logs/cursoradmin.log`.
+
+## Redraw on screen
+
+Registering new cursor images does not repaint the cursor already on screen; normally it changes only when an app sets the cursor again, for example when the pointer crosses into another window. After each successful reapply the daemon therefore redraws it: first it nudges the cursor scale up by 0.01 and straight back with the private `CGSSetCursorScale` (loaded with `dlsym`), which rebuilds the current cursor without moving the pointer. If that is unavailable or fails, or the cursor seed did not change, it posts a mouseMoved event with zero delta at the current pointer location. Posting events can need Accessibility permission; if it is missing, that step is skipped and reported, and no prompt is shown. System pointer notifications that arrive with no change in the System Settings pointer values are ignored, so a redraw cannot start a reapply loop. Turn it off with `cursoradmin settings cursor:forceRefresh = no`. `fullstatus` shows `cursoradmin:forceRefresh` and the daemon's last redraw report (`cursoradmin:refresh:method`, `:success`, `:detail`, `:eventPostingAccess`, cursor seed before and after).
 
 Installing this app replaces a cursoradmin install, because both use the bundle id `local.cursoradmin` and the same LaunchAgent.
 

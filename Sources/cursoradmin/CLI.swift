@@ -116,6 +116,9 @@ enum CLI {
         for line in CustomizedFlag.fullStatusLines() {
             print(line)
         }
+        for line in CursorRefresh.fullStatusLines() {
+            print(line)
+        }
         print("cursoradmin:registeredNames = \"\(CursorName.all.joined(separator: ","))\"")
         if checks.isEmpty {
             print("cursoradmin:verification = \"not applied\"")
@@ -165,6 +168,8 @@ enum CLI {
             print("cursor:followSystemColors = \(settings.followSystemColors ? "yes" : "no")")
         case "overrideCustomizedFlag":
             print("cursor:overrideCustomizedFlag = \(settings.overrideCustomizedFlag ? "yes" : "no")")
+        case "forceRefresh":
+            print("cursor:forceRefresh = \(settings.forceRefresh ? "yes" : "no")")
         case "fillColor":
             print("cursor:fillColor = \"\(settings.fillColor?.hexString ?? "system")\"")
         case "outlineColor":
@@ -208,6 +213,16 @@ enum CLI {
                 settings.overrideCustomizedFlag = false
             } else {
                 throw CLIError.message("overrideCustomizedFlag expects yes or no")
+            }
+        case "forceRefresh":
+            if follow {
+                settings.forceRefresh = true
+            } else if ["yes", "true", "1"].contains(lowered) {
+                settings.forceRefresh = true
+            } else if ["no", "false", "0"].contains(lowered) {
+                settings.forceRefresh = false
+            } else {
+                throw CLIError.message("forceRefresh expects yes or no")
             }
         case "fillColor":
             if follow {
@@ -327,7 +342,7 @@ enum CLI {
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
 
-        Settings keys: followSystemColors, overrideCustomizedFlag, fillColor, outlineColor, outlineWidth, opacity.
+        Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity.
         Write an empty value or "system" to follow System Settings.
         """)
     }
