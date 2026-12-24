@@ -3,7 +3,7 @@
 
 # cursoradmin
 
-Personal macOS tool that replaces the system pointer with an iPadOS 26-style triangle pointer. The system draws the registered images as the real cursor. The triangle is the iPadOS pointer shape only: there is no inertia or magnetism. Other cursors stay at the system default unless you assign them something.
+Basic macOS tool that replaces the system pointer with a triangle pointer. The system draws the registered images as the real cursor. Other cursors stay at the system default unless you assign them something.
 
 Artwork is from the Magnes project (`cursoroutline.svg` and `IBeam.svg`), used here for personal non-commercial use.
 
@@ -12,7 +12,7 @@ Artwork is from the Magnes project (`cursoroutline.svg` and `IBeam.svg`), used h
 
 ## Features
 
-- **Triangle pointer** from iPadOS, registered for the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`).
+- **Triangle pointer** registered for the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`).
 - **Shapes** for the arrow: Triangle, Dot, Classic arrow, or a custom SVG file.
 - **Per-cursor-type assignments** in a **Cursors** section: Arrow, Pointing hand, I-beam, Open hand, Closed hand and Crosshair. Each can be System default, Triangle, Classic arrow or a custom SVG; Arrow can also be Dot, and I-beam can be the I-beam artwork. Defaults: Arrow and Pointing hand are Triangle, I-beam keeps the I-beam artwork, the others are System default.
 - **Colors**: pointer fill and outline colors, or **Follow System Settings colors**.
