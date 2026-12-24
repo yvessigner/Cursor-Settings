@@ -75,7 +75,17 @@ enum CursorRenderer {
         context.addPath(artwork.fill)
         context.fillPath()
 
-        if let outlineWidth, outlineWidth > 0 {
+        if artwork.strokeOutline && !(outlineWidth != nil && outlineWidth! > 0) {
+            // Single-shape custom SVG with outlineWidth "artwork": a stroke of
+            // about 1.2 pt, similar to the built-in outline.
+            let svgStroke = 1.2 * (artwork.viewBox.width / artwork.pointSize.width)
+            context.setStrokeColor(outlineColor)
+            context.setLineWidth(svgStroke)
+            context.setLineJoin(.round)
+            context.setLineCap(.round)
+            context.addPath(artwork.fill)
+            context.strokePath()
+        } else if let outlineWidth, outlineWidth > 0 {
             // outlineWidth is in points of the 24 pt box.
             let svgStroke = CGFloat(outlineWidth) * (artwork.viewBox.width / artwork.pointSize.width)
             context.setStrokeColor(outlineColor)

@@ -66,7 +66,30 @@ Settings keys:
 - `opacity` — `0` to `1`
 - `forceRefresh` — `yes` or `no` (default `yes`): after each successful reapply, make the window server redraw the cursor on screen, so new colors show without moving the pointer to another window
 
+- `shape` — pointer shape: `triangle` (default, the current Magnes artwork), `lapsus`, `dot`, or an absolute path to an SVG file. `artwork` or `default` resets to `triangle`.
+
 Writing an empty value or `system` follows System Settings again. A translucent gray fill such as `#8e8e8e99` gives the iPad look.
+
+## Pointer shape
+
+```bash
+cursoradmin settings cursor:shape = dot
+cursoradmin settings cursor:shape = lapsus
+cursoradmin settings cursor:shape = /Users/Shared/my-cursor.svg
+cursoradmin settings cursor:shape = artwork
+cursoradmin settings cursor:shape
+```
+
+The shape applies to the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`). The I-beam names keep the I-beam artwork, as before. The app window has a Shape popup at the top of its Colors section, with a small preview drawn in the current colors. "Custom SVG…" opens a file picker limited to `svg`.
+
+- `triangle`: the Magnes `cursoroutline.svg`, unchanged. Hotspot at the top-left.
+- `lapsus`: `assets/cursoroutline_center.svg` from [Lapsus](https://github.com/margooey/Lapsus) by margooey, bundled as `lapsus.svg`. It is the same arrow as the triangle, moved by (+24, +7.485) inside the 160-unit viewBox. Its hotspot moves by the same amount, so it points and clicks like the triangle; it only sits differently inside its box.
+- `dot`: an iPadOS-style filled circle with a ring outline, about 19 pt across in the 24 pt box, hotspot at the center.
+- Custom SVG: the path data is parsed (M/L/H/V/C/S/Q/T/A/Z, plus `rect`, `circle`, `ellipse`, `polygon` and `polyline`). Colors in the file are ignored; fill and outline use the cursoradmin colors. If the file has two or more shapes, the first is the fill and the rest are the outline, like the built-in artwork. If it has one shape (or the first shape is unfilled and stroked), the shapes are drawn as the fill with a stroke in the outline color. A square `viewBox` is used as is; a non-square one is fitted into a square, keeping its aspect ratio. The hotspot is the top-left of the viewBox unless the root `svg` has `data-hotspot="x,y"` (in viewBox units). Transforms, gradients and text are not supported. If the file is missing or cannot be parsed, the triangle is used, the error is written to `cursoradmin.log`, and `fullstatus` shows it.
+
+`fullstatus` shows `cursoradmin:shape` and `cursoradmin:shapeSource` (`builtin`, `custom` or `fallback`), plus `cursoradmin:shapeEffective` and `cursoradmin:shapeError` when the triangle was used as a fallback. Choosing shapes in the app or CLI does not need Full Disk Access.
+
+Lapsus artwork is Copyright (c) 2024 margooey, under Lapsus's Non-Commercial Share-Alike license, used here for personal non-commercial use with attribution.
 
 ## Experiment: keep System Settings colors (CygnetCursor)
 

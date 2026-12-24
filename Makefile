@@ -29,6 +29,7 @@ app: icon
 	cp -R "$(BUILD_DIR)/cursoradmin_cursoradmin.bundle" ".build/$(BUNDLE)/Contents/Resources/cursoradmin_cursoradmin.bundle"
 	cp Sources/cursoradmin/Resources/cursoroutline.svg ".build/$(BUNDLE)/Contents/Resources/cursoroutline.svg"
 	cp Sources/cursoradmin/Resources/IBeam.svg ".build/$(BUNDLE)/Contents/Resources/IBeam.svg"
+	cp Sources/cursoradmin/Resources/lapsus.svg ".build/$(BUNDLE)/Contents/Resources/lapsus.svg"
 	cp "$(ICNS)" ".build/$(BUNDLE)/Contents/Resources/AppIcon.icns"
 	cp Resources/LaunchAgents/local.cursoradmin.bundle.plist ".build/$(BUNDLE)/Contents/Library/LaunchAgents/local.cursoradmin.plist"
 	-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ".build/$(BUNDLE)"

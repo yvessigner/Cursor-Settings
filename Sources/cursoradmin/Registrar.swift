@@ -86,7 +86,7 @@ enum CursorRegistrar {
     static func applyCurrentAppearance() throws -> [RegistrationCheck] {
         backupIfNeeded()
         let appearance = AppearanceResolver.resolve()
-        let pointerArt = try ArtworkLoader.loadPointer()
+        let pointerArt = ShapeResolver.resolve().artwork
         let beamArt = try ArtworkLoader.loadBeam()
         let pointer = CursorRenderer.render(
             pointerArt,
@@ -152,8 +152,10 @@ enum CursorRegistrar {
         let appearance = AppearanceResolver.resolve()
         _ = appearance
         var checks: [RegistrationCheck] = []
+        // The triangle's hotspot is (0, 0); dot, Lapsus and custom shapes can differ.
+        let pointerHotspot = ShapeResolver.resolve().artwork.hotspot
         for name in CursorName.pointerNames {
-            checks.append(verify(name: name, size: ArtworkLoader.pointerPointSize, hotspot: CGPoint(x: 0, y: 0)))
+            checks.append(verify(name: name, size: ArtworkLoader.pointerPointSize, hotspot: pointerHotspot))
         }
         for name in CursorName.beamNames {
             checks.append(verify(name: name, size: ArtworkLoader.beamPointSize, hotspot: CGPoint(x: 12, y: 12)))

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import Foundation
 
 /// "Colors" section shown as the accessory view of the app's status window.
@@ -7,6 +8,10 @@ import Foundation
 /// listens to), so changes apply live.
 final class ColorsSection: NSObject {
     let view: NSView
+
+    private let shapePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let shapePreview = NSImageView()
+    private let shapeErrorLabel = NSTextField(wrappingLabelWithString: "")
 
     private let followCheckbox = NSButton(checkboxWithTitle: "Follow System Settings colors", target: nil, action: nil)
     private let fillWell = NSColorWell()
@@ -50,6 +55,21 @@ final class ColorsSection: NSObject {
     private func build() {
         let title = NSTextField(labelWithString: "Colors")
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+
+        shapePopup.addItems(withTitles: ["Triangle", "Lapsus", "Dot"])
+        shapePopup.menu?.addItem(.separator())
+        shapePopup.addItem(withTitle: "Custom SVG…")
+        shapePopup.target = self
+        shapePopup.action = #selector(shapeChanged(_:))
+        shapePreview.imageScaling = .scaleProportionallyUpOrDown
+        shapePreview.translatesAutoresizingMaskIntoConstraints = false
+        shapePreview.widthAnchor.constraint(equalToConstant: 48).isActive = true
+        shapePreview.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        shapeErrorLabel.textColor = .systemOrange
+        shapeErrorLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        shapeErrorLabel.translatesAutoresizingMaskIntoConstraints = false
+        shapeErrorLabel.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        shapeErrorLabel.isHidden = true
 
         followCheckbox.target = self
         followCheckbox.action = #selector(followChanged(_:))
@@ -115,6 +135,8 @@ final class ColorsSection: NSObject {
 
         let rows = NSStackView(views: [
             title,
+            row("Shape:", [shapePopup, shapePreview]),
+            shapeErrorLabel,
             followCheckbox,
             row("Fill:", [fillWell, fillReset]),
             row("Outline:", [outlineWell, outlineReset]),
@@ -167,6 +189,78 @@ final class ColorsSection: NSObject {
         opacitySlider.doubleValue = settings.opacity
         opacityLabel.stringValue = String(format: "%.2f", settings.opacity)
         updateWarning()
+        updateShape(settings: settings)
+    }
+
+    // MARK: - Shape
+
+    private static let customTitle = "Custom SVG…"
+
+    private func updateShape(settings: AppSettings) {
+        let shape = ShapeResolver.resolve(settings: settings)
+        let stored = settings.shape.lowercased()
+        switch stored {
+        case "", "triangle", "default", "artwork":
+            shapePopup.selectItem(withTitle: "Triangle")
+        case "lapsus":
+            shapePopup.selectItem(withTitle: "Lapsus")
+        case "dot":
+            shapePopup.selectItem(withTitle: "Dot")
+        default:
+            if let item = shapePopup.item(withTitle: ColorsSection.customTitle) {
+                item.toolTip = settings.shape
+            }
+            shapePopup.selectItem(withTitle: ColorsSection.customTitle)
+            shapePopup.toolTip = settings.shape
+        }
+        if shape.source != "custom" {
+            shapePopup.toolTip = nil
+        }
+        if let error = shape.error {
+            shapeErrorLabel.stringValue = error
+            shapeErrorLabel.isHidden = false
+        } else {
+            shapeErrorLabel.isHidden = true
+        }
+
+        let appearance = AppearanceResolver.resolve(settings: settings)
+        let rendered = CursorRenderer.render(
+            shape.artwork,
+            fill: appearance.fill,
+            outline: appearance.outline,
+            opacity: appearance.opacity,
+            outlineWidth: appearance.outlineWidth
+        )
+        if rendered.images.count > 1 {
+            let image = NSImage(cgImage: rendered.images[1], size: NSSize(width: 48, height: 48))
+            shapePreview.image = image
+        }
+    }
+
+    @objc private func shapeChanged(_ sender: NSPopUpButton) {
+        flushPendingWrites()
+        let title = sender.titleOfSelectedItem ?? "Triangle"
+        if title == ColorsSection.customTitle {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.message = "Choose an SVG file for the pointer shape"
+            if let svg = UTType(filenameExtension: "svg") {
+                panel.allowedContentTypes = [svg]
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            panel.level = .modalPanel
+            if panel.runModal() == .OK, let url = panel.url {
+                let path = url.path
+                write { $0.shape = path }
+            }
+            reload()
+            return
+        }
+        let value = title.lowercased()
+        write { $0.shape = value }
+        reload()
     }
 
     /// "#RRGGBBAA" in sRGB. Colors from the Grayscale slider or other spaces
@@ -188,6 +282,7 @@ final class ColorsSection: NSObject {
         var settings = SettingsStore.load()
         change(&settings)
         SettingsStore.save(settings)
+        updateShape(settings: settings)
     }
 
     /// Coalesces rapid updates per key; writes immediately if the last write

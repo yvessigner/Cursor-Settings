@@ -119,6 +119,9 @@ enum CLI {
         for line in CursorRefresh.fullStatusLines() {
             print(line)
         }
+        for line in ShapeResolver.fullStatusLines() {
+            print(line)
+        }
         print("cursoradmin:registeredNames = \"\(CursorName.all.joined(separator: ","))\"")
         if checks.isEmpty {
             print("cursoradmin:verification = \"not applied\"")
@@ -182,6 +185,8 @@ enum CLI {
             }
         case "opacity":
             print("cursor:opacity = \(settings.opacity)")
+        case "shape":
+            print("cursor:shape = \"\(settings.shape)\"")
         default:
             throw CLIError.message("unknown setting \(rawKey)")
         }
@@ -248,6 +253,18 @@ enum CLI {
             } else {
                 throw CLIError.message("outlineWidth expects a number of points, or artwork")
             }
+        case "shape":
+            if value.isEmpty || ["artwork", "default", "triangle"].contains(lowered) {
+                settings.shape = "triangle"
+            } else if ["lapsus", "dot"].contains(lowered) {
+                settings.shape = lowered
+            } else if value.hasPrefix("/") {
+                settings.shape = value
+            } else if value.hasPrefix("~/") {
+                settings.shape = NSHomeDirectory() + String(value.dropFirst(1))
+            } else {
+                throw CLIError.message("shape expects triangle, lapsus, dot, or an absolute path to an SVG file (artwork or default resets to triangle)")
+            }
         case "opacity":
             if follow {
                 settings.opacity = 1
@@ -272,7 +289,7 @@ enum CLI {
     private static func preview() throws {
         let appearance = AppearanceResolver.resolve()
         let pointer = CursorRenderer.render(
-            try ArtworkLoader.loadPointer(),
+            ShapeResolver.resolve().artwork,
             fill: appearance.fill,
             outline: appearance.outline,
             opacity: appearance.opacity,
@@ -342,7 +359,8 @@ enum CLI {
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
 
-        Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity.
+        Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity, shape.
+Shape: triangle (default), lapsus, dot, or an absolute path to an SVG file. artwork or default resets to triangle.
         Write an empty value or "system" to follow System Settings.
         """)
     }

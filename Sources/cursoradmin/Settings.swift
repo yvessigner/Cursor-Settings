@@ -165,6 +165,8 @@ struct AppSettings: Equatable {
     var outlineColor: RGBAColor?
     var outlineWidth: Double?
     var opacity: Double
+    /// Pointer shape: triangle, lapsus, dot, or an absolute path to an SVG file.
+    var shape: String
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -173,7 +175,8 @@ struct AppSettings: Equatable {
         fillColor: nil,
         outlineColor: nil,
         outlineWidth: nil,
-        opacity: 1
+        opacity: 1,
+        shape: "triangle"
     )
 
     static let keys = [
@@ -183,7 +186,8 @@ struct AppSettings: Equatable {
         "fillColor",
         "outlineColor",
         "outlineWidth",
-        "opacity"
+        "opacity",
+        "shape"
     ]
 }
 
@@ -214,6 +218,9 @@ enum SettingsStore {
         if defaults.object(forKey: "opacity") != nil {
             settings.opacity = defaults.double(forKey: "opacity")
         }
+        if let shape = defaults.string(forKey: "shape"), !shape.isEmpty {
+            settings.shape = shape
+        }
         return settings
     }
 
@@ -238,6 +245,11 @@ enum SettingsStore {
             defaults.removeObject(forKey: "outlineWidth")
         }
         defaults.set(settings.opacity, forKey: "opacity")
+        if settings.shape.isEmpty || settings.shape == "triangle" {
+            defaults.removeObject(forKey: "shape")
+        } else {
+            defaults.set(settings.shape, forKey: "shape")
+        }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)
         DistributedNotificationCenter.default().postNotificationName(
