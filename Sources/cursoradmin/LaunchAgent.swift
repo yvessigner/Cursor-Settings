@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import Security
 import ServiceManagement
 
 /// Locates the running executable and the installed cursoradmin.app.
@@ -202,6 +203,124 @@ enum LaunchAgent {
         var running: Bool
         var requiresApproval: Bool
         var message: String?
+        /// True when a stale registration from a previous build was replaced.
+        var reregistered: Bool = false
+        /// True when the daemon did not start with exit code 78 (EX_CONFIG).
+        var exit78: Bool = false
+    }
+
+    // MARK: - Stale registrations after a rebuild
+
+    static let updatedMessage = "Updated app detected — re-registered background service"
+
+    static let exit78Message = "The background service could not start (exit code 78, EX_CONFIG). This is usually a stale registration from a previous build: launchd still pins the old build's code signature. Click Re-register (or run cursoradmin reregister) to register the current build again."
+
+    private static var registeredHashURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/cursoradmin", isDirectory: true)
+            .appendingPathComponent("registered-cdhash")
+    }
+
+    /// The code signature hash (cdhash) of the app's binary, as hex.
+    static func currentCDHash() -> String? {
+        guard let binary = AppBundle.executableURL as URL? else { return nil }
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(binary as CFURL, SecCSFlags(), &code) == errSecSuccess, let code else {
+            return nil
+        }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dictionary = info as? [String: Any],
+              let unique = dictionary[kSecCodeInfoUnique as String] as? Data else {
+            return nil
+        }
+        return unique.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func savedCDHash() -> String? {
+        guard let text = try? String(contentsOf: registeredHashURL, encoding: .utf8) else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func saveCDHash(_ hash: String?) {
+        guard let hash else { return }
+        try? FileManager.default.createDirectory(at: registeredHashURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? (hash + "\n").write(to: registeredHashURL, atomically: true, encoding: .utf8)
+    }
+
+    /// Unregisters with the completion-handler API and waits (bounded) for it.
+    private static func unregisterAndWait(_ service: SMAppService) {
+        if service.status == .notRegistered || service.status == .notFound { return }
+        let done = DispatchSemaphore(value: 0)
+        service.unregister { _ in done.signal() }
+        _ = done.wait(timeout: .now() + 5)
+    }
+
+    /// Replaces the SMAppService registration with one for the current build:
+    /// unregister (awaited), bootout, register, then save the new cdhash.
+    @discardableResult
+    static func reregister() throws -> StartResult {
+        guard usesServiceManagement else {
+            throw CLIError.message("\(AppBundle.executableURL.path) is not inside an installed cursoradmin.app. \(AppBundle.installHint)")
+        }
+        let service = self.service
+        unregisterAndWait(service)
+        _ = runLaunchctl(["bootout", "gui/\(getuid())/\(label)"], timeout: 5)
+        do {
+            try service.register()
+        } catch {
+            if service.status != .requiresApproval && service.status != .enabled {
+                if LoginItemsHelp.isNotPermitted(error) {
+                    return StartResult(running: false, requiresApproval: true, message: LoginItemsHelp.guidance, reregistered: true)
+                }
+                throw CLIError.message("SMAppService register failed: \(error.localizedDescription)")
+            }
+        }
+        saveCDHash(currentCDHash())
+        if service.status == .requiresApproval {
+            return StartResult(running: false, requiresApproval: true, message: LoginItemsHelp.guidance, reregistered: true)
+        }
+        if waitUntilRunning(timeout: 5) {
+            return StartResult(running: true, requiresApproval: false, message: updatedMessage, reregistered: true)
+        }
+        let job = jobInfo()
+        return StartResult(
+            running: false,
+            requiresApproval: false,
+            message: "Re-registered the background service, but it is not running" + (job.map { " (launchd: \($0.summary))" } ?? "") + ".",
+            reregistered: true,
+            exit78: job?.lastExitCode == 78
+        )
+    }
+
+    /// True when the registration is stale: the binary's cdhash differs from the
+    /// one saved at the last registration, or launchd refuses to spawn it
+    /// (exit 78, or "spawn scheduled" after failed runs).
+    static func registrationIsStale() -> Bool {
+        guard usesServiceManagement else { return false }
+        let current = currentCDHash()
+        if let current, let saved = savedCDHash(), saved != current {
+            return true
+        }
+        guard let job = jobInfo() else { return false }
+        if job.lastExitCode == 78 { return true }
+        if let state = job.state, state.contains("spawn scheduled"), (job.runs ?? 0) > 0, !isRunning() {
+            return true
+        }
+        return false
+    }
+
+    /// Called on app launch and before starting: re-registers when stale.
+    /// Returns a message to show when it re-registered.
+    static func reregisterIfStale() -> String? {
+        guard registrationIsStale() else { return nil }
+        do {
+            let result = try reregister()
+            return result.message ?? updatedMessage
+        } catch {
+            return "Could not re-register the background service: \(error)"
+        }
     }
 
     /// Registers the bundle's LaunchAgent with SMAppService so Login Items
@@ -214,6 +333,12 @@ enum LaunchAgent {
         }
         registerWithLaunchServices()
         let hadLegacy = removeLegacyAgent()
+
+        // After a rebuild the ad-hoc signature changes and launchd refuses the
+        // old registration (exit 78). Register the current build again.
+        if registrationIsStale() {
+            return try reregister()
+        }
 
         let service = self.service
         if service.status == .enabled && !hadLegacy {
@@ -247,16 +372,23 @@ enum LaunchAgent {
             )
         }
 
-        if waitUntilRunning(timeout: 3) {
+        if waitUntilRunning(timeout: 2.5) {
+            saveCDHash(currentCDHash())
             return StartResult(running: true, requiresApproval: false, message: nil)
         }
 
         // Registered but not running. Ask launchd to start it, without waiting.
         if isLoaded() {
-            _ = runLaunchctl(["kickstart", "gui/\(getuid())/\(label)"], timeout: 3)
-            if waitUntilRunning(timeout: 3) {
+            _ = runLaunchctl(["kickstart", "gui/\(getuid())/\(label)"], timeout: 2)
+            if waitUntilRunning(timeout: 2.5) {
+                saveCDHash(currentCDHash())
                 return StartResult(running: true, requiresApproval: false, message: nil)
             }
+        }
+
+        // Still not running: a stale registration can show up only now.
+        if registrationIsStale() {
+            return try reregister()
         }
 
         let job = jobInfo()
@@ -264,7 +396,7 @@ enum LaunchAgent {
         if let job {
             message += " (launchd: \(job.summary))"
             if job.lastExitCode == 78 {
-                message += ". Exit code 78 (EX_CONFIG) means launchd could not start the program: check that \(AppBundle.executableURL.path) exists and is executable"
+                return StartResult(running: false, requiresApproval: false, message: exit78Message, exit78: true)
             }
         }
         message += ". See ~/Library/Logs/cursoradmin.log and: launchctl print gui/\(getuid())/\(label)"

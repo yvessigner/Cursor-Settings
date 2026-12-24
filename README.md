@@ -22,13 +22,12 @@ make dmg
 open .build/cursoradmin.dmg
 ```
 
-Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows a native settings window titled "cursoradmin", with the regular close and minimize buttons and no Close button (the red button or Cmd-W closes it; the app quits when the window closes, while the background service keeps running). At the top is the app icon with "cursoradmin" and a short description. Below that:
+Drag `cursoradmin.app` to Applications, then open it once. The first launch opens the settings window straight away, with no install dialogs, and installs automatically; the steps show in the status list. It creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows a native settings window titled "cursoradmin", with the regular close and minimize buttons and no Close button (the red button or Cmd-W closes it; the app quits when the window closes, while the background service keeps running). At the top, one row holds the app icon, "cursoradmin" and a short description on the left, and Running or Stopped with a colored dot and a small Start or Stop button on the right. Under that row, a small status list shows the last few steps (install, start, stop, apply, errors, and the Login Items notice with its **Open Login Items** button). Below that:
 
-- **Service**: Running or Stopped with a colored dot, and a Start or Stop button.
 - **Pointer**: the Shape popup (Triangle, Lapsus, Dot, Custom SVG…) with a small preview, and a **Pointer size** slider with tick marks, "Normal" and "Large" under its ends, and a numeric field and stepper on its right.
 - A colors box: **Pointer outline color** and **Pointer fill color** as capsule color wells that open the standard macOS color panel with its Opacity slider, outline width and opacity sliders, each with a numeric field and stepper, a **Follow System Settings colors** switch, and **Reset Colors** at the bottom right.
 - **Advanced**: the redraw toggle (`forceRefresh`), the customized-flag override toggle (`overrideCustomizedFlag`), and, when it applies, the Full Disk Access note with a button that opens that pane.
-- At the bottom: **Uninstall cursoradmin…**, and, when macOS refused to start the background service, a notice with an **Open Login Items** button.
+- At the bottom: **Uninstall cursoradmin…**.
 
 The numeric fields are two-way: dragging a slider updates the field live, and typing a value and pressing Return or tabbing out updates the slider and saves. Up and Down arrow keys nudge the value (Shift for bigger steps). Opacity is shown as 0–100 %, outline width in pt with one decimal, and pointer size like `1.5×`. Invalid input goes back to the previous value. The window uses the same settings as `cursoradmin settings`, and changes apply live. Custom SVG… opens a file sheet attached to the window.
 
@@ -157,3 +156,9 @@ Registration uses the same private CoreGraphics calls as Mousecape. On macOS 26 
 SDK version stamp: SwiftPM builds with the deployment target from `Package.swift` (macOS 13) and stamps the binary with `sdk 13.0` as well. macOS then runs the app as if it were linked against the macOS 13 SDK and uses the legacy appearance, for example small, old-style traffic lights in the Colors panel. `make build` therefore restamps the binary after `swift build`, before it is copied into the app and signed: `vtool -set-build-version macos 13.0 <SDK version from xcrun --show-sdk-version> -replace`. The minimum stays macOS 13. The build prints the resulting `minos` and `sdk`, and `make check-sdk` shows them for the binary inside the built app. Check an installed copy with `vtool -show-build /Applications/cursoradmin.app/Contents/MacOS/cursoradmin`.
 
 This tool is for personal use on one Mac. The disk image is ad-hoc signed and is not notarized.
+
+## After a rebuild
+
+Each build is signed ad hoc, so a new build has a different code signature (cdhash). macOS can keep the background service registered for the previous build and refuse to start the new one (launchd exit code 78, EX_CONFIG, "spawn scheduled"). cursoradmin detects this on launch and when it starts: it unregisters the old registration, runs `launchctl bootout`, registers the current build again, and reports "Updated app detected — re-registered background service" in the window's status list and on the command line. If the service still does not start with exit 78, the status list offers a **Re-register** button; `cursoradmin reregister` does the same.
+
+Start, Stop, Re-register and Uninstall run off the main thread, so the window stays responsive, and waiting for the service is capped at about 5 seconds.

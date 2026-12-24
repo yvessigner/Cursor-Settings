@@ -86,6 +86,7 @@ dmg: app
 	hdiutil create -volname "cursoradmin" -srcfolder "$(DMG_ROOT)" -ov -format UDZO "$(DMG)"
 	@echo "Created $(DMG). Drag cursoradmin.app to /Applications and open it once."
 	@echo "Then use ~/.local/bin/cursoradmin (check: which cursoradmin), not the binary in this folder."
+	@echo "After a rebuild, cursoradmin re-registers its background service automatically (no manual launchctl bootout needed)."
 
 clean:
 	swift package clean

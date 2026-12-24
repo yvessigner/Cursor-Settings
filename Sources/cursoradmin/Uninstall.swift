@@ -174,6 +174,22 @@ enum Uninstaller {
         }
     }
 
+    /// Same as runFromWindow, but the uninstall steps run off the main thread.
+    static func performInBackground(options: Options, window: NSWindow?, finished: @escaping () -> Void) {
+        if currentProcessIsDaemon(), launchDetached(options: options, graphical: true, ask: false) {
+            finished()
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let steps = perform(options: options)
+            DispatchQueue.main.async {
+                showSummary(steps, on: window) {
+                    finished()
+                }
+            }
+        }
+    }
+
     /// Starts "cursoradmin uninstall --yes" in a new session, so launchd ending
     /// the daemon (and its process group) does not end it too.
     private static func launchDetached(options: Options, graphical: Bool, ask: Bool) -> Bool {

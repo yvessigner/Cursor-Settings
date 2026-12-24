@@ -14,6 +14,8 @@ enum CLI {
                 try start()
             case "stop":
                 stop()
+            case "reregister":
+                try reregister()
             case "uninstall":
                 return Uninstaller.runCLI(arguments: Array(args.dropFirst()))
             case "status":
@@ -42,8 +44,25 @@ enum CLI {
         }
     }
 
+    private static func reregister() throws {
+        let result = try LaunchAgent.reregister()
+        if result.requiresApproval {
+            fputs("cursoradmin: \(result.message ?? LoginItemsHelp.guidance)\n", stderr)
+            exit(2)
+        }
+        guard result.running else {
+            fputs("cursoradmin: \(result.message ?? "the background service is not running")\n", stderr)
+            exit(1)
+        }
+        _ = try? CursorRegistrar.applyCurrentAppearance()
+        print("cursoradmin: re-registered the background service")
+    }
+
     private static func start() throws {
         let result = try LaunchAgent.start()
+        if result.reregistered && result.running {
+            print("cursoradmin: \(LaunchAgent.updatedMessage)")
+        }
         if let message = result.message, !result.running {
             fputs("cursoradmin: \(message)\n", stderr)
         }
@@ -370,6 +389,7 @@ enum CLI {
         print("""
         cursoradmin start
         cursoradmin stop
+        cursoradmin reregister
         cursoradmin status
         cursoradmin fullstatus
         cursoradmin settings

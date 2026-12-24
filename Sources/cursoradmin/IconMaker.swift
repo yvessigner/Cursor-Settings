@@ -77,13 +77,67 @@ enum IconMaker {
         )
         context.restoreGState()
 
-        // Center the triangle in the tile. The SVG box has empty space around the arrow.
-        let cursorBox = tile.insetBy(dx: tile.width * 0.18, dy: tile.height * 0.16)
-        drawCursor(artwork, in: cursorBox, context: context)
+        // Center the arrow in the tile by its drawn bounding box (fill plus
+        // outline), with the same margin on every side: the arrow's longer side
+        // is 1 - 2 * 0.21 = 58% of the tile, leaving about 21% of the tile.
+        drawCursor(artwork, in: tile, margin: 0.21, context: context)
         return context.makeImage()!
     }
 
-    private static func drawCursor(_ artwork: CursorArtwork, in box: CGRect, context: CGContext) {
+    /// Optical correction: an arrow's visual mass sits toward its tip (top-left),
+    /// so it is nudged toward the bottom-right by this fraction of the tile.
+    static let opticalNudge: CGFloat = 0.025
+
+    /// Rasterizes fill plus outline without shadows and returns the bounding box
+    /// of the non-transparent pixels, in the artwork's own (SVG) coordinates.
+    static func tightBounds(_ artwork: CursorArtwork) -> CGRect {
+        let fallback = artwork.fill.boundingBoxOfPath.union(artwork.outline.boundingBoxOfPath)
+        let box = fallback.insetBy(dx: -2, dy: -2)
+        guard box.width > 0, box.height > 0 else { return fallback }
+        let pixelsPerUnit: CGFloat = 8
+        let width = Int((box.width * pixelsPerUnit).rounded(.up))
+        let height = Int((box.height * pixelsPerUnit).rounded(.up))
+        guard width > 0, height > 0, width * height < 64_000_000,
+              let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ) else { return fallback }
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setShouldAntialias(false)
+        // Bitmap rows run top-down in memory; SVG is y-down, so no flip needed
+        // if we map SVG y to memory rows directly: put SVG origin at top-left.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: pixelsPerUnit, y: -pixelsPerUnit)
+        context.translateBy(x: -box.minX, y: -box.minY)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.addPath(artwork.fill)
+        context.fillPath()
+        context.addPath(artwork.outline)
+        context.fillPath(using: .evenOdd)
+        guard let data = context.data else { return fallback }
+        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height)
+        let stride = context.bytesPerRow
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width where bytes[y * stride + x] > 8 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return fallback }
+        return CGRect(
+            x: box.minX + CGFloat(minX) / pixelsPerUnit,
+            y: box.minY + CGFloat(minY) / pixelsPerUnit,
+            width: CGFloat(maxX - minX + 1) / pixelsPerUnit,
+            height: CGFloat(maxY - minY + 1) / pixelsPerUnit
+        )
+    }
+
+    private static func drawCursor(_ artwork: CursorArtwork, in tile: CGRect, margin: CGFloat, context: CGContext) {
+        let box = tile.insetBy(dx: tile.width * margin, dy: tile.height * margin)
         context.saveGState()
         // Soft shadow under the cursor itself.
         context.setShadow(
@@ -92,12 +146,17 @@ enum IconMaker {
             color: CGColor(gray: 0, alpha: 0.22)
         )
 
-        let bounds = artwork.fill.boundingBoxOfPath.union(artwork.outline.boundingBoxOfPath)
+        // Tight bounds of the drawn pixels (fill plus outline). boundingBoxOfPath
+        // also encloses Bezier control points, which can lie outside the curves
+        // and would shift the arrow off center.
+        let bounds = tightBounds(artwork)
         let scale = min(box.width / bounds.width, box.height / bounds.height)
         let drawn = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        // Core Graphics is y-up, so bottom-right is +x and -y.
+        let nudge = tile.width * opticalNudge
         let origin = CGPoint(
-            x: box.midX - drawn.width / 2,
-            y: box.midY - drawn.height / 2
+            x: box.midX - drawn.width / 2 + nudge,
+            y: box.midY - drawn.height / 2 - nudge
         )
 
         // SVG is y-down. Flip into the cursor box, then place the artwork bounds.

@@ -34,22 +34,21 @@ enum FinderInstall {
         app.activate(ignoringOtherApps: true)
 
         guard let binary = bundledBinaryPath() else {
-            present(title: "cursoradmin", message: "This copy is not inside cursoradmin.app.")
-            return 1
+            return presentInstalledStatus(launchIssue: "This copy is not inside cursoradmin.app. Nothing was installed.")
         }
 
         if isOnDiskImage(Bundle.main.bundleURL) {
-            present(
-                title: "cursoradmin",
-                message: "Drag cursoradmin.app to Applications, then open it from there."
+            return presentInstalledStatus(
+                launchIssue: "cursoradmin is running from the disk image. Drag cursoradmin.app to Applications, then open it from there. Nothing was installed."
             )
-            return 1
         }
 
         if isInstalled(binary: binary) {
             return presentInstalledStatus()
         }
-        return performInstall(binary: binary)
+        // First launch: open the controls window straight away and install from
+        // there. The install steps appear in the window's status list.
+        return presentInstalledStatus(installBinary: binary)
     }
 
     /// The LaunchAgent keeps this app running, so a later Finder open is delivered
@@ -77,35 +76,41 @@ enum FinderInstall {
 
     private static var showingStatus = false
 
-    private static func performInstall(binary: String) -> Int32 {
+    /// Installs cursoradmin without any dialog: the ~/.local/bin symlink, the
+    /// background service and the cursor appearance. Returns the status lines
+    /// to show in the controls window.
+    static func install(binary: String) -> (lines: [(StatusKind, String)], requiresApproval: Bool, exit78: Bool) {
+        var lines: [(StatusKind, String)] = []
         do {
             try FileManager.default.createDirectory(at: localBinDirectory, withIntermediateDirectories: true)
             try replaceSymlink(at: localBinLink, destination: binary)
+            lines.append((.ok, "Linked \(localBinLink.path) to cursoradmin.app."))
             let result = try LaunchAgent.start()
-            let checks = result.running ? try CursorRegistrar.applyCurrentAppearance() : []
-            let verified = result.running && checks.allSatisfy(\.verified)
-            var lines = [
-                "Created \(localBinDirectory.path)",
-                "Linked \(localBinLink.path) to \(binary)",
-                result.running ? "Started the background service and applied the cursor." : "Installed, but the background service is not running.",
-                "Verification: \(verified ? "PASS" : "FAIL")"
-            ]
-            if let message = result.message, !result.running, !result.requiresApproval {
-                lines.append(message)
+            if result.reregistered {
+                lines.append((.ok, LaunchAgent.updatedMessage))
             }
-            if !loginPathContainsLocalBin() {
-                lines.append("")
-                lines.append("~/.local/bin is not on your PATH. Add this line to ~/.zshrc:")
-                lines.append(pathLine)
-            }
-            present(title: "cursoradmin is installed", message: lines.joined(separator: "\n"))
             if result.requiresApproval {
-                LoginItemsHelp.presentAlert(on: nil)
+                lines.append((.warning, "Installed. The background service needs permission in Login Items."))
+                return (lines, true, false)
             }
-            return verified ? 0 : 1
+            let checks = result.running ? ((try? CursorRegistrar.applyCurrentAppearance()) ?? []) : []
+            let verified = result.running && !checks.isEmpty && checks.allSatisfy(\.verified)
+            if result.running {
+                lines.append((.ok, "Started the background service and applied the cursor."))
+            } else {
+                lines.append((.warning, "Installed, but the background service is not running."))
+            }
+            if let message = result.message, !result.running {
+                lines.append((.warning, message))
+            }
+            lines.append((verified ? .ok : .warning, "Verification: \(verified ? "PASS" : "FAIL")"))
+            if !loginPathContainsLocalBin() {
+                lines.append((.warning, "~/.local/bin is not on your PATH. Add this line to ~/.zshrc: " + pathLine))
+            }
+            return (lines, false, !result.running && result.exit78)
         } catch {
-            present(title: "cursoradmin could not install", message: String(describing: error))
-            return 1
+            lines.append((.warning, "cursoradmin could not install: " + String(describing: error)))
+            return (lines, false, false)
         }
     }
 
@@ -113,8 +118,14 @@ enum FinderInstall {
     /// It shows the status, Start or Stop (depending on whether the daemon
     /// process is alive), Uninstall…, and the Pointer settings section.
     /// The red close button or Cmd-W closes it.
-    private static func presentInstalledStatus() -> Int32 {
+    private static func presentInstalledStatus(installBinary: String? = nil, launchIssue: String? = nil) -> Int32 {
         let controller = StatusWindowController(daemonIsThisProcess: CommandLine.arguments.contains("launchd"))
+        if let launchIssue {
+            controller.model.log(.warning, launchIssue)
+        }
+        if let installBinary {
+            controller.installOnShow = installBinary
+        }
         statusController = controller
         controller.show()
         if CommandLine.arguments.contains("launchd") {
@@ -178,15 +189,5 @@ enum FinderInstall {
         }
         let path = line.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
         return path.split(separator: ":").map(String.init).contains(localBin)
-    }
-
-    private static func present(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
     }
 }

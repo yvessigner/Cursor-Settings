@@ -15,13 +15,15 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     let model: PaneModel
     private var closed = false
+    /// Set on first launch: install automatically once the window is shown.
+    var installOnShow: String?
 
     init(daemonIsThisProcess: Bool) {
         self.daemonIsThisProcess = daemonIsThisProcess
         model = PaneModel(daemonIsThisProcess: daemonIsThisProcess)
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 580),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
@@ -38,9 +40,8 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
 
         let hosting = NSHostingView(rootView: SettingsPane(model: model))
         window.contentView = hosting
-        let fitting = hosting.fittingSize
-        let height = min(max(fitting.height, 480), 760)
-        window.setContentSize(NSSize(width: 560, height: height))
+        window.setContentSize(NSSize(width: 820, height: 580))
+        window.contentMinSize = NSSize(width: 760, height: 560)
         installMenu()
     }
 
@@ -94,38 +95,56 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // Activation can settle one turn of the run loop later.
-        DispatchQueue.main.async { [window] in
+        DispatchQueue.main.async { [weak self, window] in
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
+            if let binary = self?.installOnShow {
+                self?.installOnShow = nil
+                self?.model.performInstall(binary: binary)
+            } else {
+                self?.model.checkForUpdate()
+            }
         }
     }
 
     // MARK: - Actions
 
     func stopService() {
-        CustomizedFlag.restoreOriginal(reason: "Stop")
-        CursorRegistrar.restore()
+        model.log(.progress, "Stopping the background service…")
         if !daemonIsThisProcess {
-            LaunchAgent.stop()
-            _ = LaunchAgent.waitUntilStopped(timeout: 3)
-            model.note = LaunchAgent.isRunning() ? "The background service is still running." : "Stopped. The system cursors are restored."
-            model.refreshStatus()
+            // Restore and unregister off the main thread so the window stays responsive.
+            model.inBackground({ () -> Bool in
+                CustomizedFlag.restoreOriginal(reason: "Stop")
+                CursorRegistrar.restore()
+                LaunchAgent.stop()
+                return LaunchAgent.waitUntilStopped(timeout: 5)
+            }) { [weak self] stopped in
+                self?.model.log(stopped ? .ok : .warning, stopped ? "Stopped. The system cursors are restored." : "The background service is still running.")
+            }
             return
         }
-        // This process is the daemon; stopping it ends the process.
-        model.note = "Stopped. The system cursors are restored."
-        let alert = NSAlert()
-        alert.messageText = "cursoradmin"
-        alert.informativeText = "Stopped. The system cursors are restored."
-        alert.addButton(withTitle: "OK")
-        alert.beginSheetModal(for: window) { _ in
-            LaunchAgent.stop()
+        // This process is the daemon; stopping it ends the process. Restore on a
+        // background queue, log the result on the main thread, then stop.
+        model.busy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            CustomizedFlag.restoreOriginal(reason: "Stop")
+            CursorRegistrar.restore()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.model.log(.ok, "Stopped. The system cursors are restored.")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    LaunchAgent.stop()
+                }
+            }
         }
     }
 
     func performUninstall() {
         model.busy = true
-        Uninstaller.runFromWindow(options: Uninstaller.Options(), window: window) { [weak self] in
+        model.log(.progress, "Uninstalling cursoradmin…")
+        // The uninstall runs launchctl and SMAppService calls; do the work off
+        // the main thread and show the summary on the main thread.
+        Uninstaller.performInBackground(options: Uninstaller.Options(), window: window) { [weak self] in
             self?.quitAfterUninstall()
         }
     }
