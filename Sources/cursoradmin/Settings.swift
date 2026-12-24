@@ -228,7 +228,7 @@ struct AppSettings: Equatable {
         "opacity",
         "shape",
         "scale",
-        "sidebarIcons"
+        "sidebarIcons",
         "shadow",
         "shadowOpacity",
         "shadowBlur",
