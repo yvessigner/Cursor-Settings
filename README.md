@@ -1,3 +1,6 @@
+<img width="932" height="692" alt="Screenshot 2026-12-24 at 22 54 37" src="https://github.com/user-attachments/assets/e43e1219-b983-49d7-bede-ff3b3e94a9a5" />
+
+
 # cursoradmin
 
 Personal macOS tool that replaces the system pointer with an iPadOS 26-style triangle pointer. The system draws the registered images as the real cursor. The triangle is the iPadOS pointer shape only: there is no inertia or magnetism. Other cursors stay at the system default unless you assign them something.
