@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ServiceManagement
 import UniformTypeIdentifiers
 
 /// Kind of a line in the window's live status list.
@@ -45,6 +46,12 @@ final class PaneModel: ObservableObject {
     static let maxStatusLines = 4
     /// True when the last start failed with exit 78; shows a Re-register button.
     @Published var canReregister = false
+    /// True when the registration is stale (the app was updated), so it needs re-registering.
+    @Published var registrationStale = false
+    /// True when launchd reports exit code 78 for the service.
+    @Published var serviceExit78 = false
+    /// True when Login Items blocks the background service.
+    @Published var loginItemsBlocked = false
     private var refreshing = false
     @Published var logText = "No log yet"
     @Published var confirmClearLog = false
@@ -184,10 +191,17 @@ final class PaneModel: ObservableObject {
             let isRunning = daemonIsThisProcess || LaunchAgent.isRunning()
             let checks = isRunning ? CursorRegistrar.verifyExpected() : []
             let warn = ColorsSectionWarning.shouldShow()
+            let stale = LaunchAgent.registrationIsStale()
+            let exit78 = !isRunning && LaunchAgent.jobInfo()?.lastExitCode == 78
+            let blocked = LaunchAgent.usesServiceManagement
+                && SMAppService.agent(plistName: LaunchAgent.plistName).status == .requiresApproval
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.refreshing = false
                 self.applyStatus(isRunning: isRunning, checks: checks, warn: warn)
+                if stale != self.registrationStale { self.registrationStale = stale }
+                if exit78 != self.serviceExit78 { self.serviceExit78 = exit78 }
+                if blocked != self.loginItemsBlocked { self.loginItemsBlocked = blocked }
             }
         }
     }
@@ -389,6 +403,49 @@ enum ColorsSectionWarning {
     }
 }
 
+
+
+/// Sidebar status summary, like the System Settings notification row.
+/// Colors mean state: red needs action, yellow is a warning, green is fine.
+enum SidebarHealth {
+    case error(String)
+    case warning(String)
+    case ok(String)
+
+    var text: String {
+        switch self {
+        case .error(let text), .warning(let text), .ok(let text): return text
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .error: return Color(nsColor: .systemRed)
+        case .warning: return Color(nsColor: .systemYellow)
+        case .ok: return Color(nsColor: .systemGreen)
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .error: return "exclamationmark"
+        case .warning, .ok: return nil
+        }
+    }
+}
+
+extension PaneModel {
+    var sidebarHealth: SidebarHealth {
+        if needsLoginItems || loginItemsBlocked { return .error("Login Items blocked") }
+        if canReregister || serviceExit78 { return .error("Service failed (exit 78)") }
+        if verification == "FAIL" { return .error("Verification failed") }
+        if registrationStale && !running { return .warning("Re-register needed") }
+        if !running { return .warning("Service stopped") }
+        if registrationStale { return .warning("Re-register needed") }
+        if verification != "PASS" { return .warning("Pointer not applied") }
+        return .ok("Running")
+    }
+}
 
 // MARK: - Sidebar items
 
@@ -717,6 +774,66 @@ private struct SidebarTileShape: View {
     }
 }
 
+
+/// Glass buttons on macOS 26 and later. Earlier versions keep the standard button.
+struct GlassButtonStyleModifier: ViewModifier {
+    var prominent = false
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            if prominent {
+                content.buttonStyle(.glassProminent)
+            } else {
+                content.buttonStyle(.glass)
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Small filled circle in the state's color, with "!" for errors.
+struct SidebarStatusBadge: View {
+    let health: SidebarHealth
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(health.color)
+            if let symbol = health.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityLabel(health.text)
+    }
+}
+
+/// Pins the glass search at the top of the sidebar on macOS 26 and later.
+struct PinnedSidebarSearch: ViewModifier {
+    @Binding var text: String
+    let pinned: Bool
+
+    func body(content: Content) -> some View {
+        if pinned {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                SidebarSearch(text: $text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// Sidebar search. On macOS 26 and later it gets the Liquid Glass capsule,
 /// like System Settings. Earlier versions use the standard search field.
 struct SidebarSearch: View {
@@ -807,9 +924,16 @@ struct SettingsPane: View {
         // own insets and the safe area below the titlebar.
         List(selection: selectionBinding) {
                 Section {
-                    SidebarSearch(text: $navigation.search)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !pinsSearch {
+                        SidebarSearch(text: $navigation.search)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     accountRow
+                }
+                if showsStatusRow {
+                    Section {
+                        statusRow
+                    }
                 }
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
@@ -830,6 +954,40 @@ struct SettingsPane: View {
                 }
             }
             .listStyle(.sidebar)
+            .modifier(PinnedSidebarSearch(text: $navigation.search, pinned: pinsSearch))
+    }
+
+    /// On macOS 26 and later the glass search floats over the list, which
+    /// scrolls beneath it, like System Settings.
+    private var pinsSearch: Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
+    }
+
+    /// The status row is hidden while searching, unless the search matches Status.
+    private var showsStatusRow: Bool {
+        let query = navigation.search.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty || visibleItems.contains(.status)
+    }
+
+    /// Plain text row with a trailing colored badge. Clicking it opens Status.
+    private var statusRow: some View {
+        let health = model.sidebarHealth
+        return Button {
+            navigation.select(.status)
+        } label: {
+            HStack {
+                Text(health.text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                SidebarStatusBadge(health: health)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Sidebar groups, like System Settings: Pointer and Colors, then Status,
@@ -854,7 +1012,7 @@ struct SettingsPane: View {
                 HStack(spacing: 4) {
                     Image(systemName: "circle.fill")
                         .font(.caption2)
-                        .foregroundColor(model.running ? Color.green : Color.secondary)
+                        .foregroundColor(model.sidebarHealth.color)
                     Text(sidebarCaption)
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -1245,10 +1403,12 @@ struct StatusPane: View {
                             model.toggleService()
                         }
                         .disabled(model.busy)
+                        .modifier(GlassButtonStyleModifier(prominent: true))
                         Button("Re-register") {
                             model.reregisterService()
                         }
                         .disabled(model.busy)
+                        .modifier(GlassButtonStyleModifier())
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -1297,6 +1457,7 @@ struct StatusPane: View {
                             model.reregisterService()
                         }
                         .disabled(model.busy)
+                        .modifier(GlassButtonStyleModifier())
                     }
                 }
             }
