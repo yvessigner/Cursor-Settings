@@ -65,6 +65,19 @@ Settings keys:
 
 Writing an empty value or `system` follows System Settings again. A translucent gray fill such as `#8e8e8e99` gives the iPad look.
 
+## Experiment: keep System Settings colors (CygnetCursor)
+
+This repository is an experiment based on cursoradmin. It adds one setting, `overrideCustomizedFlag` (default `yes`). While `followSystemColors` is `yes` and this is `yes`, the daemon remembers `cursorIsCustomized` from `com.apple.universalaccess`, writes `false`, calls the private HIServices function `_AXInterfaceSetCursorIsOverridden(false)`, posts `AXInterfaceCursorStatusDidChangeNotification`, and then registers the triangle. The triangle is still colored with the System Settings `cursorFill` and `cursorOutline`. The original flag is saved in cursoradmin's own preferences and restored by `cursoradmin stop`, on SIGTERM, and by Stop or Uninstall in the app window. This needs Full Disk Access for cursoradmin.app.
+
+```bash
+cursoradmin settings cursor:overrideCustomizedFlag = no
+cursoradmin fullstatus
+```
+
+`fullstatus` shows the flag, the saved original, and the daemon's last report: Full Disk Access as seen by the daemon, the flag before and after the write, whether `CFPreferencesSynchronize` succeeded, and whether the read-back is 0. The daemon log is `~/Library/Logs/cursoradmin.log`.
+
+Installing this app replaces a cursoradmin install, because both use the bundle id `local.cursoradmin` and the same LaunchAgent.
+
 ## System Settings
 
 With no overrides, fill and outline come from System Settings > Accessibility > Display > Pointer. Those values live in `com.apple.universalaccess`:

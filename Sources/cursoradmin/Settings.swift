@@ -156,6 +156,9 @@ enum SystemPointerSettings {
 
 struct AppSettings: Equatable {
     var followSystemColors: Bool
+    /// Experiment: clear com.apple.universalaccess cursorIsCustomized while
+    /// followSystemColors is yes, so System Settings colors can be used.
+    var overrideCustomizedFlag: Bool
     var fillColor: RGBAColor?
     var outlineColor: RGBAColor?
     var outlineWidth: Double?
@@ -163,6 +166,7 @@ struct AppSettings: Equatable {
 
     static let `default` = AppSettings(
         followSystemColors: true,
+        overrideCustomizedFlag: true,
         fillColor: nil,
         outlineColor: nil,
         outlineWidth: nil,
@@ -171,6 +175,7 @@ struct AppSettings: Equatable {
 
     static let keys = [
         "followSystemColors",
+        "overrideCustomizedFlag",
         "fillColor",
         "outlineColor",
         "outlineWidth",
@@ -186,6 +191,9 @@ enum SettingsStore {
         var settings = AppSettings.default
         if defaults.object(forKey: "followSystemColors") != nil {
             settings.followSystemColors = defaults.bool(forKey: "followSystemColors")
+        }
+        if defaults.object(forKey: "overrideCustomizedFlag") != nil {
+            settings.overrideCustomizedFlag = defaults.bool(forKey: "overrideCustomizedFlag")
         }
         if let hex = defaults.string(forKey: "fillColor") {
             settings.fillColor = RGBAColor.parse(hex)
@@ -205,6 +213,7 @@ enum SettingsStore {
     static func save(_ settings: AppSettings) {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.set(settings.followSystemColors, forKey: "followSystemColors")
+        defaults.set(settings.overrideCustomizedFlag, forKey: "overrideCustomizedFlag")
         if let fill = settings.fillColor {
             defaults.set(fill.hexString, forKey: "fillColor")
         } else {

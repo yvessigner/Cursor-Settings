@@ -127,6 +127,7 @@ enum FinderInstall {
         let daemonIsThisProcess = CommandLine.arguments.contains("launchd")
         switch alert.runModal() {
         case .alertSecondButtonReturn:
+            CustomizedFlag.restoreOriginal(reason: "Stop")
             CursorRegistrar.restore()
             if !daemonIsThisProcess {
                 LaunchAgent.unloadAndRemove()
@@ -137,6 +138,7 @@ enum FinderInstall {
             }
             return 0
         case .alertThirdButtonReturn:
+            CustomizedFlag.restoreOriginal(reason: "Uninstall")
             CursorRegistrar.restore()
             try? FileManager.default.removeItem(at: localBinLink)
             let support = FileManager.default.homeDirectoryForCurrentUser

@@ -52,7 +52,16 @@ enum CLI {
     }
 
     private static func stop() {
+        let daemonPID = LaunchAgent.pid()
         LaunchAgent.unloadAndRemove()
+        // Wait for the daemon to exit so it cannot clear the flag again after
+        // it is restored here (up to 3 seconds).
+        if let daemonPID {
+            for _ in 0..<30 where kill(pid_t(daemonPID), 0) == 0 {
+                usleep(100_000)
+            }
+        }
+        CustomizedFlag.restoreOriginal(reason: "cursoradmin stop")
         CursorRegistrar.restore()
     }
 
@@ -90,6 +99,9 @@ enum CLI {
             print("cursoradmin:outlineWidth = \"artwork\"")
         }
         print("cursoradmin:followSystemColors = \(settings.followSystemColors ? "yes" : "no")")
+        for line in CustomizedFlag.fullStatusLines() {
+            print(line)
+        }
         print("cursoradmin:registeredNames = \"\(CursorName.all.joined(separator: ","))\"")
         if checks.isEmpty {
             print("cursoradmin:verification = \"not applied\"")
@@ -137,6 +149,8 @@ enum CLI {
         switch key {
         case "followSystemColors":
             print("cursor:followSystemColors = \(settings.followSystemColors ? "yes" : "no")")
+        case "overrideCustomizedFlag":
+            print("cursor:overrideCustomizedFlag = \(settings.overrideCustomizedFlag ? "yes" : "no")")
         case "fillColor":
             print("cursor:fillColor = \"\(settings.fillColor?.hexString ?? "system")\"")
         case "outlineColor":
@@ -170,6 +184,16 @@ enum CLI {
                 settings.followSystemColors = false
             } else {
                 throw CLIError.message("followSystemColors expects yes or no")
+            }
+        case "overrideCustomizedFlag":
+            if follow {
+                settings.overrideCustomizedFlag = true
+            } else if ["yes", "true", "1"].contains(lowered) {
+                settings.overrideCustomizedFlag = true
+            } else if ["no", "false", "0"].contains(lowered) {
+                settings.overrideCustomizedFlag = false
+            } else {
+                throw CLIError.message("overrideCustomizedFlag expects yes or no")
             }
         case "fillColor":
             if follow {
@@ -289,7 +313,7 @@ enum CLI {
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
 
-        Settings keys: followSystemColors, fillColor, outlineColor, outlineWidth, opacity.
+        Settings keys: followSystemColors, overrideCustomizedFlag, fillColor, outlineColor, outlineWidth, opacity.
         Write an empty value or "system" to follow System Settings.
         """)
     }

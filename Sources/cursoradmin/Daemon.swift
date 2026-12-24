@@ -14,13 +14,17 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
     private let observedKeys = [
         SystemPointerSettings.fillKey,
         SystemPointerSettings.outlineKey,
-        SystemPointerSettings.sizeKey
+        SystemPointerSettings.sizeKey,
+        CustomizedFlag.key
     ]
 
     func run() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.delegate = self
         installSignalHandlers()
+        // A previous daemon may have died without restoring the flag. If the
+        // experiment no longer applies, put the original value back now.
+        CustomizedFlag.restoreIfLeftBehind(reason: "daemon start")
         startObservers()
         reapply(reason: "launch")
         NSApplication.shared.run()
@@ -158,24 +162,27 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
     }
 
     private func reapply(reason: String) {
+        CustomizedFlag.prepareForApply(reason: reason)
+        let flagSummary = CustomizedFlag.logSummary()
         do {
             let checks = try CursorRegistrar.applyCurrentAppearance()
             let failed = checks.filter { !$0.verified }
             if failed.isEmpty {
-                log("reapplied (\(reason)); read-back ok")
+                log("reapplied (\(reason)); read-back ok; \(flagSummary)")
             } else {
-                log("reapplied (\(reason)); read-back failed for \(failed.map(\.name).joined(separator: ", "))")
+                log("reapplied (\(reason)); read-back failed for \(failed.map(\.name).joined(separator: ", ")); \(flagSummary)")
                 // Accessibility may rebuild its own cursors just after a color change.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                     self?.retryApply(reason: reason)
                 }
             }
         } catch {
-            log("apply failed (\(reason)): \(error)")
+            log("apply failed (\(reason)): \(error); \(flagSummary)")
         }
     }
 
     private func retryApply(reason: String) {
+        CustomizedFlag.prepareForApply(reason: "retry " + reason)
         do {
             let checks = try CursorRegistrar.applyCurrentAppearance()
             let failed = checks.filter { !$0.verified }
@@ -190,6 +197,12 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
     }
 
     private func reapplyIfDrifted() {
+        // System Settings may have set cursorIsCustomized back to 1 without a
+        // notification reaching us; the registered images still read back fine then.
+        if CustomizedFlag.isEnabled() && CustomizedFlag.readFlag() == true {
+            reapply(reason: "poll: cursorIsCustomized")
+            return
+        }
         let checks = CursorRegistrar.verifyExpected()
         if checks.contains(where: { !$0.verified }) {
             reapply(reason: "poll")
@@ -239,6 +252,9 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
 
     private func shutdown() {
         log("stopping; restoring system cursors")
+        if CustomizedFlag.restoreOriginal(reason: "daemon exit") {
+            log(CustomizedFlag.logSummary())
+        }
         CursorRegistrar.restore()
         NSApplication.shared.terminate(nil)
         exit(0)
