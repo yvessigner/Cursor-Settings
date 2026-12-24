@@ -1179,11 +1179,17 @@ struct LogView: NSViewRepresentable {
         let scroll = NSTextView.scrollableTextView()
         scroll.hasVerticalScroller = true
         scroll.borderType = .noBorder
-        scroll.drawsBackground = false
+        // Inset well: the standard text background, which adapts to light and dark mode.
+        scroll.drawsBackground = true
+        scroll.backgroundColor = .textBackgroundColor
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 6
+        scroll.layer?.masksToBounds = true
         if let textView = scroll.documentView as? NSTextView {
             textView.isEditable = false
             textView.isSelectable = true
-            textView.drawsBackground = false
+            textView.drawsBackground = true
+            textView.backgroundColor = .textBackgroundColor
             textView.font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize - 1, weight: .regular)
             textView.textColor = .secondaryLabelColor
             textView.textContainerInset = NSSize(width: 4, height: 4)
