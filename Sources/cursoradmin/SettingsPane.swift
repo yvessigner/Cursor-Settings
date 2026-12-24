@@ -717,13 +717,40 @@ private struct SidebarTileShape: View {
     }
 }
 
+/// Sidebar search. On macOS 26 and later it gets the Liquid Glass capsule,
+/// like System Settings. Earlier versions use the standard search field.
+struct SidebarSearch: View {
+    @Binding var text: String
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            SidebarSearchField(text: $text, glass: true)
+                .glassEffect(.regular, in: Capsule())
+        } else {
+            SidebarSearchField(text: $text)
+        }
+        #else
+        SidebarSearchField(text: $text)
+        #endif
+    }
+}
+
 /// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
 struct SidebarSearchField: NSViewRepresentable {
     @Binding var text: String
+    /// True when a glass background is drawn behind the field.
+    var glass = false
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
         field.placeholderString = "Search"
+        if glass {
+            field.isBezeled = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            (field.cell as? NSSearchFieldCell)?.isBezeled = false
+        }
         field.controlSize = .regular
         field.delegate = context.coordinator
         field.sendsSearchStringImmediately = true
@@ -780,7 +807,7 @@ struct SettingsPane: View {
         // own insets and the safe area below the titlebar.
         List(selection: selectionBinding) {
                 Section {
-                    SidebarSearchField(text: $navigation.search)
+                    SidebarSearch(text: $navigation.search)
                         .fixedSize(horizontal: false, vertical: true)
                     accountRow
                 }
