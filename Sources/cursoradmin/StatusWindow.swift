@@ -53,12 +53,15 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         // System Settings. Each column hosts its SwiftUI view.
         let split = NSSplitViewController()
         let sidebarHost = NSHostingController(rootView: SettingsPane(model: model, navigation: navigation))
+        // Don't let SwiftUI's ideal or min/max sizes resize the window.
+        sidebarHost.sizingOptions = []
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHost)
         sidebarItem.minimumThickness = 215
         sidebarItem.maximumThickness = 240
         sidebarItem.canCollapse = false
         sidebarItem.allowsFullHeightLayout = true
         let detailHost = NSHostingController(rootView: SettingsDetail(model: model, navigation: navigation))
+        detailHost.sizingOptions = []
         let detailItem = NSSplitViewItem(viewController: detailHost)
         detailItem.minimumThickness = 480
         split.addSplitViewItem(sidebarItem)

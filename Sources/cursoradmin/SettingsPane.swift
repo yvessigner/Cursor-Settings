@@ -1081,16 +1081,12 @@ struct StatusPane: View {
     @ObservedObject var model: PaneModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Form {
-                PaneHero(item: .status)
-                Section {
-                    HStack(spacing: 8) {
-                        Image(systemName: "circle.fill")
-                            .font(.caption2)
-                            .foregroundColor(model.running ? Color.green : Color.secondary)
-                        Text(model.running ? "Running" : "Stopped")
-                        Spacer()
+        Form {
+            PaneHero(item: .status)
+
+            Section {
+                LabeledContent {
+                    HStack {
                         if model.busy {
                             ProgressView()
                                 .controlSize(.small)
@@ -1104,70 +1100,74 @@ struct StatusPane: View {
                         }
                         .disabled(model.busy)
                     }
-                    LabeledContent("Verification", value: model.verification)
-                    LabeledContent("Applied", value: model.appliedDescription)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(model.running ? Color.green : Color.secondary)
+                        Text(model.running ? "Running" : "Stopped")
+                    }
                 }
+                LabeledContent("Verification", value: model.verification)
+                LabeledContent("Applied", value: model.appliedDescription)
+            }
 
-                Section("Recent activity") {
-        ForEach(model.statusLines) { line in
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: line.kind.symbol)
-                    .foregroundColor(line.kind == .warning ? .orange : .secondary)
-                Text(line.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .font(.caption)
-            .foregroundColor(.secondary)
-        }
-        if model.needsLoginItems {
-            LabeledContent {
-                Button("Open Login Items") {
-                    LoginItemsHelp.openLoginItems()
+            Section("Recent activity") {
+                if model.statusLines.isEmpty && !model.needsLoginItems {
+                    Text("No recent activity")
+                        .foregroundColor(.secondary)
                 }
-                .controlSize(.small)
-            } label: {
-                Text(LoginItemsHelp.title)
-                Text("Open System Settings › General › Login Items & Extensions, allow cursoradmin under \"Allow in the Background\", then click Start.")
-            }
-        }
-        if model.canReregister {
-            HStack {
-                Spacer()
-                Button("Re-register") {
-                    model.reregisterService()
-                }
-                .controlSize(.small)
-                .disabled(model.busy)
-            }
-                }
-
-            }
-            .formStyle(.grouped)
-            .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Log")
-                    .font(.headline)
+                ForEach(model.statusLines) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: line.kind.symbol)
+                            .foregroundColor(line.kind == .warning ? .orange : .secondary)
+                        Text(line.text)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
                     .foregroundColor(.secondary)
+                }
+                if model.needsLoginItems {
+                    LabeledContent {
+                        Button("Open Login Items") {
+                            LoginItemsHelp.openLoginItems()
+                        }
+                        .controlSize(.small)
+                    } label: {
+                        Text(LoginItemsHelp.title)
+                        Text("Open System Settings › General › Login Items & Extensions, allow cursoradmin under \"Allow in the Background\", then click Start.")
+                    }
+                }
+                if model.canReregister {
+                    HStack {
+                        Spacer()
+                        Button("Re-register") {
+                            model.reregisterService()
+                        }
+                        .disabled(model.busy)
+                    }
+                }
+            }
+
+            Section("Log") {
                 LogView(text: model.logText)
                     .frame(height: 240)
+                    .frame(maxWidth: .infinity)
                 HStack {
+                    Spacer()
                     Button("Copy") { model.copyLog() }
                     Button("Clear…") { model.confirmClearLog = true }
                     Button("Reveal in Finder") { model.revealLog() }
-                    Spacer()
                 }
                 .controlSize(.small)
             }
-            .padding()
-            Spacer(minLength: 0)
         }
+        .formStyle(.grouped)
         .onAppear { model.startLogWatch() }
         .onDisappear { model.stopLogWatch() }
     }
-}
 }
 
 /// Read-only, selectable, monospaced log text that follows the bottom unless
