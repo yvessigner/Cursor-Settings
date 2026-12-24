@@ -230,17 +230,20 @@ enum LaunchAgent {
                 try service.register()
             } catch {
                 if service.status != .requiresApproval && service.status != .enabled {
+                    if LoginItemsHelp.isNotPermitted(error) {
+                        // Background permission for cursoradmin is off in Login Items.
+                        return StartResult(running: false, requiresApproval: true, message: LoginItemsHelp.guidance)
+                    }
                     throw CLIError.message("SMAppService register failed: \(error.localizedDescription)")
                 }
             }
         }
 
         if service.status == .requiresApproval {
-            SMAppService.openSystemSettingsLoginItems()
             return StartResult(
                 running: false,
                 requiresApproval: true,
-                message: "allow cursoradmin in System Settings > General > Login Items, then run cursoradmin start again."
+                message: LoginItemsHelp.guidance
             )
         }
 
@@ -510,6 +513,57 @@ enum CLIError: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .message(let text): return text
+        }
+    }
+}
+
+/// Guidance when macOS does not let cursoradmin run in the background:
+/// SMAppService register fails with "Operation not permitted" (EPERM), or the
+/// agent needs approval in Login Items.
+enum LoginItemsHelp {
+    static let title = "cursoradmin is not allowed to run in the background"
+
+    static let guidance = """
+    Background permission for cursoradmin is off, so macOS did not start its background service.
+    Open System Settings › General › Login Items & Extensions, turn on cursoradmin under "Allow in the Background", then run cursoradmin start (or click Start in the cursoradmin window).
+    """
+
+    static func isNotPermitted(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(EPERM) { return true }
+        if nsError.code == Int(EPERM) && nsError.domain != NSCocoaErrorDomain { return true }
+        let text = (nsError.localizedDescription + " " + String(describing: error)).lowercased()
+        if text.contains("operation not permitted") { return true }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return underlying.code == Int(EPERM) && underlying.domain == NSPOSIXErrorDomain
+        }
+        return false
+    }
+
+    static func openLoginItems() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
+    /// Shows the explanation with an "Open Login Items" button. As a sheet on
+    /// `window` when one is given.
+    static func presentAlert(on window: NSWindow?) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = guidance
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Open Login Items")
+        alert.addButton(withTitle: "Cancel")
+        if let window, window.isVisible {
+            alert.beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn {
+                    openLoginItems()
+                }
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                openLoginItems()
+            }
         }
     }
 }

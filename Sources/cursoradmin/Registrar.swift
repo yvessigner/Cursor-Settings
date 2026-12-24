@@ -93,14 +93,16 @@ enum CursorRegistrar {
             fill: appearance.fill,
             outline: appearance.outline,
             opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
         )
         let beam = CursorRenderer.render(
             beamArt,
             fill: appearance.fill,
             outline: appearance.outline,
             opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
         )
 
         // Register the macOS 26 names first. The legacy Arrow and IBeam names
@@ -153,12 +155,16 @@ enum CursorRegistrar {
         _ = appearance
         var checks: [RegistrationCheck] = []
         // The triangle's hotspot is (0, 0); dot, Lapsus and custom shapes can differ.
-        let pointerHotspot = ShapeResolver.resolve().artwork.hotspot
+        let factor = CGFloat(AppSettings.clampScale(SettingsStore.load().scale))
+        let base = ShapeResolver.resolve().artwork.hotspot
+        let pointerHotspot = CGPoint(x: base.x * factor, y: base.y * factor)
+        let pointerSize = CGSize(width: ArtworkLoader.pointerPointSize.width * factor, height: ArtworkLoader.pointerPointSize.height * factor)
+        let beamSize = CGSize(width: ArtworkLoader.beamPointSize.width * factor, height: ArtworkLoader.beamPointSize.height * factor)
         for name in CursorName.pointerNames {
-            checks.append(verify(name: name, size: ArtworkLoader.pointerPointSize, hotspot: pointerHotspot))
+            checks.append(verify(name: name, size: pointerSize, hotspot: pointerHotspot))
         }
         for name in CursorName.beamNames {
-            checks.append(verify(name: name, size: ArtworkLoader.beamPointSize, hotspot: CGPoint(x: 12, y: 12)))
+            checks.append(verify(name: name, size: beamSize, hotspot: CGPoint(x: 12 * factor, y: 12 * factor)))
         }
         return checks
     }

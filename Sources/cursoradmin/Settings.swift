@@ -167,6 +167,9 @@ struct AppSettings: Equatable {
     var opacity: Double
     /// Pointer shape: triangle, lapsus, dot, or an absolute path to an SVG file.
     var shape: String
+    /// Pointer size multiplier, 1.0 to 4.0 (default 1.0). The registered cursor
+    /// bitmaps get this logical size, on top of the System Settings pointer size.
+    var scale: Double
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -176,8 +179,17 @@ struct AppSettings: Equatable {
         outlineColor: nil,
         outlineWidth: nil,
         opacity: 1,
-        shape: "triangle"
+        shape: "triangle",
+        scale: 1
     )
+
+    static let minimumScale = 1.0
+    static let maximumScale = 4.0
+
+    static func clampScale(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(maximumScale, max(minimumScale, value))
+    }
 
     static let keys = [
         "followSystemColors",
@@ -187,7 +199,8 @@ struct AppSettings: Equatable {
         "outlineColor",
         "outlineWidth",
         "opacity",
-        "shape"
+        "shape",
+        "scale"
     ]
 }
 
@@ -221,6 +234,9 @@ enum SettingsStore {
         if let shape = defaults.string(forKey: "shape"), !shape.isEmpty {
             settings.shape = shape
         }
+        if defaults.object(forKey: "scale") != nil {
+            settings.scale = AppSettings.clampScale(defaults.double(forKey: "scale"))
+        }
         return settings
     }
 
@@ -250,6 +266,11 @@ enum SettingsStore {
         } else {
             defaults.set(settings.shape, forKey: "shape")
         }
+        if abs(settings.scale - 1) < 0.0005 {
+            defaults.removeObject(forKey: "scale")
+        } else {
+            defaults.set(AppSettings.clampScale(settings.scale), forKey: "scale")
+        }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)
         DistributedNotificationCenter.default().postNotificationName(
@@ -275,6 +296,8 @@ struct ResolvedAppearance {
     var outlineSource: String
     var opacity: Double
     var outlineWidth: Double?
+    /// Pointer size multiplier from settings (1.0 to 4.0).
+    var scale: Double
     var system: SystemPointerSnapshot
 }
 
@@ -322,6 +345,7 @@ enum AppearanceResolver {
             outlineSource: outlineSource,
             opacity: settings.opacity,
             outlineWidth: settings.outlineWidth,
+            scale: AppSettings.clampScale(settings.scale),
             system: system
         )
     }

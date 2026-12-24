@@ -48,13 +48,18 @@ install: app
 	@echo "Use the installed app's CLI ($(PREFIX)/cursoradmin), not ./cursoradmin or .build/release/cursoradmin."
 
 uninstall:
-	-@"$(PREFIX)/cursoradmin" stop
-	-@cursoradmin stop
-	rm -f "$(PREFIX)/cursoradmin"
-	rm -rf "$(APP)"
-	rm -f "$(HOME)/Library/LaunchAgents/local.cursoradmin.plist"
-	rm -rf "$(HOME)/Library/Application Support/cursoradmin"
-	@echo "Removed cursoradmin"
+	@# Same logic as "cursoradmin uninstall": restores the cursors, unregisters the
+	@# service, removes the symlink, settings and log, and moves the app to the Trash.
+	@set -e; \
+	bin=""; \
+	for c in "$(PREFIX)/cursoradmin" "/Applications/cursoradmin.app/Contents/MacOS/cursoradmin" "$(APP)/Contents/MacOS/cursoradmin" "$(HOME)/Applications/cursoradmin.app/Contents/MacOS/cursoradmin" ".build/$(BUNDLE)/Contents/MacOS/cursoradmin"; do \
+		if [ -x "$$c" ]; then bin="$$c"; break; fi; \
+	done; \
+	if [ -n "$$bin" ]; then \
+		"$$bin" uninstall; \
+	else \
+		echo "cursoradmin binary not found; nothing to uninstall. Build it with make app, or drag cursoradmin.app to the Trash."; \
+	fi
 
 dmg: app
 	rm -rf "$(DMG_ROOT)" "$(DMG)"

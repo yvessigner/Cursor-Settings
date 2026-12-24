@@ -17,7 +17,8 @@ enum CursorRenderer {
         fill: RGBAColor,
         outline: RGBAColor,
         opacity: Double,
-        outlineWidth: Double?
+        outlineWidth: Double?,
+        pointerScale: Double = 1
     ) -> RenderedCursor {
         let images = scales.map { scale in
             renderImage(
@@ -29,7 +30,15 @@ enum CursorRenderer {
                 outlineWidth: outlineWidth
             )
         }
-        return RenderedCursor(size: artwork.pointSize, hotspot: artwork.hotspot, images: images)
+        // Pointer size (settings key scale): register the same bitmaps at a
+        // larger logical size, with the hotspot scaled by the same factor. The
+        // global cursor scale (System Settings pointer size) is left alone.
+        let factor = CGFloat(AppSettings.clampScale(pointerScale))
+        return RenderedCursor(
+            size: CGSize(width: artwork.pointSize.width * factor, height: artwork.pointSize.height * factor),
+            hotspot: CGPoint(x: artwork.hotspot.x * factor, y: artwork.hotspot.y * factor),
+            images: images
+        )
     }
 
     static func writePreviewPNG(_ image: CGImage, to url: URL) throws {

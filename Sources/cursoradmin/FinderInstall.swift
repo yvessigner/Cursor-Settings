@@ -53,14 +53,22 @@ enum FinderInstall {
     /// The LaunchAgent keeps this app running, so a later Finder open is delivered
     /// to the daemon as a reopen instead of a new process.
     static func presentStatusFromRunningDaemon() {
-        if showingStatus { return }
+        if showingStatus {
+            statusController?.show()
+            return
+        }
         showingStatus = true
-        defer { showingStatus = false }
 
         NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         _ = presentInstalledStatus()
-        if LaunchAgent.isRunning() {
+    }
+
+    /// Called when the status window shown by the daemon closes.
+    static func statusWindowClosed() {
+        showingStatus = false
+        statusController = nil
+        if CommandLine.arguments.contains("launchd"), LaunchAgent.isRunning() {
             NSApp.setActivationPolicy(.prohibited)
         }
     }
@@ -80,7 +88,7 @@ enum FinderInstall {
                 result.running ? "Started the background service and applied the cursor." : "Installed, but the background service is not running.",
                 "Verification: \(verified ? "PASS" : "FAIL")"
             ]
-            if let message = result.message, !result.running {
+            if let message = result.message, !result.running, !result.requiresApproval {
                 lines.append(message)
             }
             if !loginPathContainsLocalBin() {
@@ -89,6 +97,9 @@ enum FinderInstall {
                 lines.append(pathLine)
             }
             present(title: "cursoradmin is installed", message: lines.joined(separator: "\n"))
+            if result.requiresApproval {
+                LoginItemsHelp.presentAlert(on: nil)
+            }
             return verified ? 0 : 1
         } catch {
             present(title: "cursoradmin could not install", message: String(describing: error))
@@ -96,104 +107,24 @@ enum FinderInstall {
         }
     }
 
-    /// Status window with Close, Start or Stop (depending on whether the
-    /// daemon process is alive), and Uninstall. After Start or Stop the status
-    /// is shown again, refreshed.
+    /// Status window, a regular titled window with close and minimize buttons.
+    /// It shows the status, Start or Stop (depending on whether the daemon
+    /// process is alive), Uninstall…, and the Pointer settings section.
+    /// The red close button or Cmd-W closes it.
     private static func presentInstalledStatus() -> Int32 {
-        let daemonIsThisProcess = CommandLine.arguments.contains("launchd")
-        var note: String?
-
-        while true {
-            let running = daemonIsThisProcess || LaunchAgent.isRunning()
-            let checks = running ? CursorRegistrar.verifyExpected() : []
-            let verification: String
-            if checks.isEmpty {
-                verification = "not applied"
-            } else {
-                verification = checks.allSatisfy(\.verified) ? "PASS" : "FAIL"
-            }
-
-            var lines = [
-                "cursoradmin:state = \"\(running ? "RUNNING" : "STOPPED")\"",
-                "cursoradmin:verification = \"\(verification)\"",
-                "App: \(Bundle.main.bundleURL.path)",
-                "CLI: \(localBinLink.path)"
-            ]
-            if let note {
-                lines.append("")
-                lines.append(note)
-            }
-            if !loginPathContainsLocalBin() {
-                lines.append("")
-                lines.append("~/.local/bin is not on your PATH. Add this line to ~/.zshrc:")
-                lines.append(pathLine)
-            }
-
-            let alert = NSAlert()
-            alert.messageText = "cursoradmin"
-            alert.informativeText = lines.joined(separator: "\n")
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "Close")
-            alert.addButton(withTitle: running ? "Stop" : "Start")
-            alert.addButton(withTitle: "Uninstall")
-            let colors = ColorsSection()
-            alert.accessoryView = colors.view
-            NSApp.activate(ignoringOtherApps: true)
-
-            let response = alert.runModal()
-            colors.flushPendingWrites()
-            switch response {
-            case .alertSecondButtonReturn where running:
-            CustomizedFlag.restoreOriginal(reason: "Stop")
-                CursorRegistrar.restore()
-                if !daemonIsThisProcess {
-                    LaunchAgent.stop()
-                    _ = LaunchAgent.waitUntilStopped(timeout: 3)
-                }
-                if daemonIsThisProcess {
-                    present(title: "cursoradmin", message: "Stopped. The system cursors are restored.")
-                    LaunchAgent.stop()
-                    return 0
-                }
-                note = LaunchAgent.isRunning() ? "The background service is still running." : "Stopped. The system cursors are restored."
-                continue
-            case .alertSecondButtonReturn:
-                do {
-                    let result = try LaunchAgent.start()
-                    if result.running {
-                        let applied = (try? CursorRegistrar.applyCurrentAppearance()) ?? []
-                        let ok = !applied.isEmpty && applied.allSatisfy(\.verified)
-                        note = "Started. Verification: \(ok ? "PASS" : "FAIL")"
-                    } else {
-                        note = result.message ?? "The background service did not start."
-                    }
-                } catch {
-                    note = String(describing: error)
-                }
-                continue
-            case .alertThirdButtonReturn:
-            CustomizedFlag.restoreOriginal(reason: "Uninstall")
-                CursorRegistrar.restore()
-                try? FileManager.default.removeItem(at: localBinLink)
-                let support = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library/Application Support/cursoradmin")
-                try? FileManager.default.removeItem(at: support)
-                if !daemonIsThisProcess {
-                    LaunchAgent.stop()
-                }
-                present(
-                    title: "cursoradmin",
-                    message: "Uninstalled. The LaunchAgent and \(localBinLink.path) are removed, and the system cursors are restored. You can drag cursoradmin.app to the Trash."
-                )
-                if daemonIsThisProcess {
-                    LaunchAgent.stop()
-                }
-                return 0
-            default:
-                return 0
-            }
+        let controller = StatusWindowController(daemonIsThisProcess: CommandLine.arguments.contains("launchd"))
+        statusController = controller
+        controller.show()
+        if CommandLine.arguments.contains("launchd") {
+            // The daemon keeps its run loop; the window lives alongside it.
+            return 0
         }
+        NSApp.run()
+        statusController = nil
+        return 0
     }
+
+    private static var statusController: StatusWindowController?
 
     private static func isInstalled(binary: String) -> Bool {
         localBinLink.resolvingSymlinksInPath().path == binary

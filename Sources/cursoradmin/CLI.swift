@@ -14,6 +14,8 @@ enum CLI {
                 try start()
             case "stop":
                 stop()
+            case "uninstall":
+                return Uninstaller.runCLI(arguments: Array(args.dropFirst()))
             case "status":
                 printStatus()
             case "fullstatus":
@@ -98,6 +100,7 @@ enum CLI {
         }
         print("cursoradmin:macOS = \"\(versionString)\"")
         print("cursoradmin:scale = \(CursorRegistrar.currentScale())")
+        print("cursoradmin:pointerScale = \(settings.scale)")
         print("cursoradmin:systemColorsReadable = \(appearance.system.readable ? "yes" : "no")")
         if let error = appearance.system.readError {
             print("cursoradmin:systemColorsError = \"\(escape(error))\"")
@@ -185,6 +188,8 @@ enum CLI {
             }
         case "opacity":
             print("cursor:opacity = \(settings.opacity)")
+        case "scale":
+            print("cursor:scale = \(settings.scale)")
         case "shape":
             print("cursor:shape = \"\(settings.shape)\"")
         default:
@@ -265,6 +270,17 @@ enum CLI {
             } else {
                 throw CLIError.message("shape expects triangle, lapsus, dot, or an absolute path to an SVG file (artwork or default resets to triangle)")
             }
+        case "scale":
+            if value.isEmpty || ["default", "system", "artwork"].contains(lowered) {
+                settings.scale = 1
+            } else {
+                let text = lowered.hasSuffix("x") || lowered.hasSuffix("×") ? String(lowered.dropLast()) : lowered
+                guard let scale = Double(text.trimmingCharacters(in: .whitespaces)), scale.isFinite,
+                      scale >= AppSettings.minimumScale, scale <= AppSettings.maximumScale else {
+                    throw CLIError.message("scale expects a number from 1.0 to 4.0, or default")
+                }
+                settings.scale = (scale * 100).rounded() / 100
+            }
         case "opacity":
             if follow {
                 settings.opacity = 1
@@ -293,14 +309,16 @@ enum CLI {
             fill: appearance.fill,
             outline: appearance.outline,
             opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
         )
         let beam = CursorRenderer.render(
             try ArtworkLoader.loadBeam(),
             fill: appearance.fill,
             outline: appearance.outline,
             opacity: appearance.opacity,
-            outlineWidth: appearance.outlineWidth
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
         )
         let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         try CursorRenderer.writePreviewPNG(pointer.images[3], to: dir.appendingPathComponent("preview-pointer.png"))
@@ -359,8 +377,12 @@ enum CLI {
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
 
-        Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity, shape.
-Shape: triangle (default), lapsus, dot, or an absolute path to an SVG file. artwork or default resets to triangle.
+        cursoradmin uninstall [--yes] [--keep-app]
+
+        Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity, shape, scale.
+        Shape: triangle (default), lapsus, dot, or an absolute path to an SVG file. artwork or default resets to triangle.
+        Scale: pointer size from 1.0 to 4.0 (default 1.0). default resets to 1.0.
+        Uninstall: restores the system cursors, unregisters the background service, removes the CLI symlink, settings and log, and moves cursoradmin.app to the Trash. Asks first; --yes skips the question, --keep-app leaves the app in place.
         Write an empty value or "system" to follow System Settings.
         """)
     }

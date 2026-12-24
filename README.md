@@ -22,7 +22,15 @@ make dmg
 open .build/cursoradmin.dmg
 ```
 
-Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows the status, with Start or Stop (depending on whether the background service is running) and Uninstall. The status window also has a Colors section: fill and outline color wells that open the standard macOS color panel with its Opacity slider, an outline width slider (Reset returns to `artwork`), an opacity slider, a "Follow System Settings colors" checkbox that disables the wells while it is on, and Reset buttons that set fill or outline back to `system`. It uses the same settings as `cursoradmin settings`, and changes apply live. If System Settings has custom pointer colors and the background service has no Full Disk Access (or its flag write failed), the section shows a note with a button that opens the Full Disk Access pane.
+Drag `cursoradmin.app` to Applications, then open it once. The first launch creates `~/.local/bin`, links `~/.local/bin/cursoradmin` to the app, loads the LaunchAgent, and applies the cursor. Opening it again shows a native settings window titled "cursoradmin", with the regular close and minimize buttons and no Close button (the red button or Cmd-W closes it; the app quits when the window closes, while the background service keeps running). At the top is the app icon with "cursoradmin" and a short description. Below that:
+
+- **Service**: Running or Stopped with a colored dot, and a Start or Stop button.
+- **Pointer**: the Shape popup (Triangle, Lapsus, Dot, Custom SVG…) with a small preview, and a **Pointer size** slider with tick marks, "Normal" and "Large" under its ends, and a numeric field and stepper on its right.
+- A colors box: **Pointer outline color** and **Pointer fill color** as capsule color wells that open the standard macOS color panel with its Opacity slider, outline width and opacity sliders, each with a numeric field and stepper, a **Follow System Settings colors** switch, and **Reset Colors** at the bottom right.
+- **Advanced**: the redraw toggle (`forceRefresh`), the customized-flag override toggle (`overrideCustomizedFlag`), and, when it applies, the Full Disk Access note with a button that opens that pane.
+- At the bottom: **Uninstall cursoradmin…**, and, when macOS refused to start the background service, a notice with an **Open Login Items** button.
+
+The numeric fields are two-way: dragging a slider updates the field live, and typing a value and pressing Return or tabbing out updates the slider and saves. Up and Down arrow keys nudge the value (Shift for bigger steps). Opacity is shown as 0–100 %, outline width in pt with one decimal, and pointer size like `1.5×`. Invalid input goes back to the previous value. The window uses the same settings as `cursoradmin settings`, and changes apply live. Custom SVG… opens a file sheet attached to the window.
 
 If macOS blocks the app, open System Settings > Privacy & Security and choose Open Anyway.
 
@@ -40,7 +48,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Always run the installed app's CLI, `~/.local/bin/cursoradmin` (or `/Applications/cursoradmin.app/Contents/MacOS/cursoradmin`), never `./cursoradmin` from this folder or `.build/release/cursoradmin`. A command run from a binary outside the app hands itself over to the installed app's binary; if no installed app is found, `start` stops with a message instead of registering that binary. Check with `which cursoradmin`.
 
-`start` registers the LaunchAgent that ships inside the app bundle (`cursoradmin.app/Contents/Library/LaunchAgents/local.cursoradmin.plist`) with `SMAppService`, and applies the cursors. The agent runs `Contents/MacOS/cursoradmin` inside the bundle, so System Settings > General > Login Items shows cursoradmin with its own icon instead of a generic "exec" item. A plist left by an older install in `~/Library/LaunchAgents/` is booted out and removed, so the agent inside the app is the only one. `start` and `stop` never wait on `launchctl kickstart`; if the daemon does not come up, `start` returns with a message and a non-zero exit code. If macOS asks for approval, allow cursoradmin under Login Items.
+`start` registers the LaunchAgent that ships inside the app bundle (`cursoradmin.app/Contents/Library/LaunchAgents/local.cursoradmin.plist`) with `SMAppService`, and applies the cursors. The agent runs `Contents/MacOS/cursoradmin` inside the bundle, so System Settings > General > Login Items shows cursoradmin with its own icon instead of a generic "exec" item. A plist left by an older install in `~/Library/LaunchAgents/` is booted out and removed, so the agent inside the app is the only one. `start` and `stop` never wait on `launchctl kickstart`; if the daemon does not come up, `start` returns with a message and a non-zero exit code. If macOS asks for approval, or registering fails with "Operation not permitted", background permission for cursoradmin is off: the CLI prints how to allow it in System Settings › General › Login Items & Extensions and exits with code 2, and the app window shows a notice with an **Open Login Items** button.
 
 ## Commands
 
@@ -52,6 +60,7 @@ cursoradmin fullstatus
 cursoradmin settings
 cursoradmin settings cursor:fillColor
 cursoradmin settings cursor:fillColor = "#8e8e8e99"
+cursoradmin uninstall [--yes] [--keep-app]
 cursoradmin help
 ```
 
@@ -67,6 +76,7 @@ Settings keys:
 - `forceRefresh` — `yes` or `no` (default `yes`): after each successful reapply, make the window server redraw the cursor on screen, so new colors show without moving the pointer to another window
 
 - `shape` — pointer shape: `triangle` (default, the current Magnes artwork), `lapsus`, `dot`, or an absolute path to an SVG file. `artwork` or `default` resets to `triangle`.
+- `scale` — pointer size from `1.0` to `4.0` (default `1.0`), for example `cursoradmin settings cursor:scale = 1.5`. `default` resets to `1.0`. The cursor is registered at 24 pt × scale, with the hotspot scaled by the same factor, using the same 24, 48, 120 and 240 px images. It is separate from the System Settings pointer size, which still applies on top, and the global cursor scale is not changed. `fullstatus` shows it as `cursoradmin:pointerScale` (`cursoradmin:scale` stays the system cursor scale). It applies live, and the shape preview in the window grows with it.
 
 Writing an empty value or `system` follows System Settings again. A translucent gray fill such as `#8e8e8e99` gives the iPad look.
 
@@ -80,7 +90,7 @@ cursoradmin settings cursor:shape = artwork
 cursoradmin settings cursor:shape
 ```
 
-The shape applies to the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`). The I-beam names keep the I-beam artwork, as before. The app window has a Shape popup at the top of its Colors section, with a small preview drawn in the current colors. "Custom SVG…" opens a file picker limited to `svg`.
+The shape applies to the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`). The I-beam names keep the I-beam artwork, as before. The app window has a Shape popup in its Pointer section, with a small preview drawn in the current colors. "Custom SVG…" opens a file picker limited to `svg`.
 
 - `triangle`: the Magnes `cursoroutline.svg`, unchanged. Hotspot at the top-left.
 - `lapsus`: `assets/cursoroutline_center.svg` from [Lapsus](https://github.com/margooey/Lapsus) by margooey, bundled as `lapsus.svg`. It is the same arrow as the triangle, moved by (+24, +7.485) inside the 160-unit viewBox. Its hotspot moves by the same amount, so it points and clicks like the triangle; it only sits differently inside its box.
@@ -122,16 +132,23 @@ If the preferences domain cannot be read, `fullstatus` says so. Set colors with 
 ## Uninstall
 
 ```bash
-make uninstall
-# or
-cursoradmin stop
-rm -f ~/.local/bin/cursoradmin ~/bin/cursoradmin /usr/local/bin/cursoradmin
-rm -rf ~/Applications/cursoradmin.app /Applications/cursoradmin.app
-rm -f ~/Library/LaunchAgents/local.cursoradmin.plist
-rm -rf ~/Library/Application\ Support/cursoradmin
+cursoradmin uninstall            # asks "Uninstall cursoradmin? [y/N]"
+cursoradmin uninstall --yes      # no question
+cursoradmin uninstall --keep-app # leave cursoradmin.app where it is
+make uninstall                   # runs cursoradmin uninstall
 ```
 
-`stop` unloads the LaunchAgent and restores the system cursors.
+The app window has **Uninstall cursoradmin…** at the bottom, with a confirmation dialog. Both ways do the same thing, in this order, and print or show one line per step (`ok`, `skipped` or `failed`). A failed step does not stop the others.
+
+1. Restore the system cursors, as `stop` does, and put `cursorIsCustomized` back to its original value if cursoradmin changed it. If that fails because Full Disk Access is missing, the step says so.
+2. Unregister the SMAppService agent, run `launchctl bootout gui/$UID/local.cursoradmin` ("not loaded" is fine), and remove a legacy `~/Library/LaunchAgents/local.cursoradmin.plist`.
+3. Remove `~/.local/bin/cursoradmin`, only if it is a symlink into a cursoradmin app bundle.
+4. Delete the settings (`local.cursoradmin.settings`), `~/Library/Application Support/cursoradmin` (saved flag original, cursor backup and reports), and `~/Library/Logs/cursoradmin.log`.
+5. Run `lsregister -u` on the app bundle and move `cursoradmin.app` to the Trash. Nothing is deleted with `rm -rf`. If the command runs from a binary outside the app, it removes the bundle that binary belongs to, or `/Applications/cursoradmin.app` or `~/Applications/cursoradmin.app`.
+
+The exit code is 0 when no step failed, and 1 otherwise. When Uninstall is chosen in the window while the background service is running, the window hands the work to a separate copy of cursoradmin, because stopping the service ends the window's process; that copy shows the summary.
+
+`stop` only unloads the LaunchAgent and restores the system cursors.
 
 ## Notes
 
