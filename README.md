@@ -1,14 +1,11 @@
 <img width="932" height="692" alt="Screenshot 2026-12-24 at 22 54 37" src="https://github.com/user-attachments/assets/e43e1219-b983-49d7-bede-ff3b3e94a9a5" />
 
-
 # cursoradmin
 
 Basic macOS tool that replaces the system pointer with a triangle pointer. The system draws the registered images as the real cursor. Other cursors stay at the system default unless you assign them something.
 
 Artwork is from the Magnes project (`cursoroutline.svg` and `IBeam.svg`), used here for personal non-commercial use.
 
-![cursoradmin](docs/screenshot.png)
-<!-- Yves: drop your screenshot at docs/screenshot.png -->
 
 ## Features
 
