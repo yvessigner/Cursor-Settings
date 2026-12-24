@@ -1,4 +1,314 @@
-[... earlier output omitted: 311 lines, 11634 characters dropped from the start ...]
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Kind of a line in the window's live status list.
+enum StatusKind {
+    case progress
+    case ok
+    case warning
+
+    var symbol: String {
+        switch self {
+        case .progress: return "arrow.triangle.2.circlepath"
+        case .ok: return "checkmark.circle"
+        case .warning: return "exclamationmark.triangle"
+        }
+    }
+}
+
+struct StatusLine: Identifiable, Equatable {
+    let id = UUID()
+    let kind: StatusKind
+    let text: String
+}
+
+// MARK: - Model
+
+/// Bridges the window to the same settings and service code the CLI uses.
+final class PaneModel: ObservableObject {
+    weak var controller: StatusWindowController?
+
+    @Published var settings = SettingsStore.load()
+    @Published var running = false
+    @Published var verification = "not applied"
+    @Published var preview: NSImage?
+    @Published var shapeError: String?
+    @Published var showFDAWarning = false
+    @Published var needsLoginItems = false
+    @Published var busy = false
+    @Published var confirmUninstall = false
+    @Published var importingSVG = false
+    /// Recent status lines, oldest first. At most maxStatusLines are kept.
+    @Published var statusLines: [StatusLine] = []
+
+    static let maxStatusLines = 4
+    /// True when the last start failed with exit 78; shows a Re-register button.
+    @Published var canReregister = false
+    private var refreshing = false
+    @Published var logText = "No log yet"
+    @Published var confirmClearLog = false
+    private var logTimer: DispatchSourceTimer?
+    private var logStamp: (size: UInt64, modified: Date)?
+
+    var appliedDescription: String {
+        let shape = settings.shape.isEmpty ? "triangle" : settings.shape
+        let name = shape.contains("/") ? (shape as NSString).lastPathComponent : shape
+        return "\(name), \(String(format: "%.1f", AppSettings.clampScale(settings.scale)))×"
+    }
+
+    // MARK: Log
+
+    static var logFileURL: URL { LaunchAgent.logURL }
+
+    /// Tails the log once a second, off the main thread, while the Status pane is shown.
+    func startLogWatch() {
+        stopLogWatch()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now(), repeating: 1.0)
+        timer.setEventHandler { [weak self] in self?.readLog() }
+        timer.resume()
+        logTimer = timer
+    }
+
+    func stopLogWatch() {
+        logTimer?.cancel()
+        logTimer = nil
+    }
+
+    /// Reads the last ~500 lines. Handles a missing, rotated or truncated file.
+    private func readLog() {
+        let url = Self.logFileURL
+        let fm = FileManager.default
+        guard let attributes = try? fm.attributesOfItem(atPath: url.path) else {
+            logStamp = nil
+            publishLog("No log yet")
+            return
+        }
+        let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+        let modified = (attributes[.modificationDate] as? Date) ?? Date.distantPast
+        if let stamp = logStamp, stamp.size == size, stamp.modified == modified { return }
+        logStamp = (size, modified)
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            publishLog("No log yet")
+            return
+        }
+        defer { try? handle.close() }
+        // Read at most the last 512 KB.
+        let limit: UInt64 = 512 * 1024
+        if size > limit {
+            try? handle.seek(toOffset: size - limit)
+        }
+        let data = (try? handle.readToEnd()) ?? Data()
+        var lines = (String(data: data, encoding: .utf8) ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if size > limit, !lines.isEmpty { lines.removeFirst() }
+        if lines.last == "" { lines.removeLast() }
+        if lines.count > 500 { lines = Array(lines.suffix(500)) }
+        publishLog(lines.isEmpty ? "The log is empty" : lines.joined(separator: "\n"))
+    }
+
+    private func publishLog(_ text: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.logText != text else { return }
+            self.logText = text
+        }
+    }
+
+    func copyLog() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(logText, forType: .string)
+    }
+
+    func clearLog() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let url = Self.logFileURL
+            if FileManager.default.fileExists(atPath: url.path) {
+                try? Data().write(to: url)
+            }
+            self?.logStamp = nil
+            self?.readLog()
+        }
+    }
+
+    func revealLog() {
+        let url = Self.logFileURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        }
+    }
+
+    let daemonIsThisProcess: Bool
+    private var timer: Timer?
+    private var settingsObserver: NSObjectProtocol?
+
+    init(daemonIsThisProcess: Bool) {
+        self.daemonIsThisProcess = daemonIsThisProcess
+        refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            self?.refreshStatus()
+        }
+        settingsObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let current = SettingsStore.load()
+            if current != self.settings {
+                self.settings = current
+                self.updatePreview()
+            }
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+        if let settingsObserver {
+            DistributedNotificationCenter.default().removeObserver(settingsObserver)
+        }
+    }
+
+    func refresh() {
+        settings = SettingsStore.load()
+        refreshStatus()
+        updatePreview()
+    }
+
+    /// Checks the service off the main thread (launchctl print can take time),
+    /// then publishes the result on the main thread.
+    func refreshStatus() {
+        if refreshing { return }
+        refreshing = true
+        let daemonIsThisProcess = self.daemonIsThisProcess
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let isRunning = daemonIsThisProcess || LaunchAgent.isRunning()
+            let checks = isRunning ? CursorRegistrar.verifyExpected() : []
+            let warn = ColorsSectionWarning.shouldShow()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refreshing = false
+                self.applyStatus(isRunning: isRunning, checks: checks, warn: warn)
+            }
+        }
+    }
+
+    private func applyStatus(isRunning: Bool, checks: [RegistrationCheck], warn: Bool) {
+        if isRunning != running { running = isRunning }
+        let checks = isRunning ? CursorRegistrar.verifyExpected() : []
+        let text: String
+        if checks.isEmpty {
+            text = "not applied"
+        } else {
+            text = checks.allSatisfy(\.verified) ? "PASS" : "FAIL"
+        }
+        if text != verification { verification = text }
+        let warn = ColorsSectionWarning.shouldShow()
+        if warn != showFDAWarning { showFDAWarning = warn }
+        if isRunning && needsLoginItems { needsLoginItems = false }
+    }
+
+    func updatePreview() {
+        let shape = ShapeResolver.resolve(settings: settings)
+        shapeError = shape.error
+        let appearance = AppearanceResolver.resolve(settings: settings)
+        let rendered = CursorRenderer.render(
+            shape.artwork,
+            fill: appearance.fill,
+            outline: appearance.outline,
+            opacity: appearance.opacity,
+            outlineWidth: appearance.outlineWidth,
+            pointerScale: appearance.scale
+        )
+        if rendered.images.count > 1 {
+            preview = NSImage(cgImage: rendered.images[1], size: NSSize(width: 48, height: 48))
+        }
+    }
+
+    /// Adds a line to the live status list, dropping the oldest ones.
+    func log(_ kind: StatusKind, _ text: String) {
+        statusLines.append(StatusLine(kind: kind, text: text))
+        if statusLines.count > Self.maxStatusLines {
+            statusLines.removeFirst(statusLines.count - Self.maxStatusLines)
+        }
+    }
+
+    /// First launch: install automatically and report each step in the status list.
+    func performInstall(binary: String) {
+        log(.progress, "Installing cursoradmin…")
+        inBackground({ FinderInstall.install(binary: binary) }) { [weak self] outcome in
+            guard let self else { return }
+            for (kind, text) in outcome.lines {
+                self.log(kind, text)
+            }
+            if outcome.requiresApproval {
+                self.needsLoginItems = true
+                self.log(.warning, LoginItemsHelp.title)
+            }
+            self.canReregister = outcome.exit78
+            self.refresh()
+        }
+    }
+
+    /// On app launch: replace a stale registration from a previous build.
+    func checkForUpdate() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard LaunchAgent.registrationIsStale() else { return }
+            DispatchQueue.main.async {
+                guard let self, !self.busy else { return }
+                self.log(.progress, "Updated app detected — re-registering the background service…")
+                self.inBackground({ () -> (LaunchAgent.StartResult?, Bool) in
+                    guard let result = try? LaunchAgent.reregister() else { return (nil, false) }
+                    return (result, result.running ? PaneModel.appliedOK() : false)
+                }) { [weak self] outcome in
+                    guard let self else { return }
+                    guard let result = outcome.0 else {
+                        self.log(.warning, "Could not re-register the background service.")
+                        return
+                    }
+                    if result.requiresApproval {
+                        self.needsLoginItems = true
+                        self.log(.warning, LoginItemsHelp.title)
+                    } else if result.running {
+                        self.log(.ok, LaunchAgent.updatedMessage)
+                        self.log(outcome.1 ? .ok : .warning, "Verification: \(outcome.1 ? "PASS" : "FAIL")")
+                    } else {
+                        self.log(.warning, result.message ?? "The background service is not running.")
+                        self.canReregister = result.exit78
+                    }
+                }
+            }
+        }
+    }
+
+    /// Saves a change through SettingsStore (which notifies the daemon).
+    func update(_ change: (inout AppSettings) -> Void) {
+        var next = SettingsStore.load()
+        change(&next)
+        SettingsStore.save(next)
+        settings = next
+        updatePreview()
+    }
+
+    // MARK: Service actions
+
+    func toggleService() {
+        if busy { return }
+        if running {
+            controller?.stopService()
+        } else {
+            startService()
+        }
+    }
+
+    /// Runs work off the main thread and calls done on the main thread.
+    func inBackground<T>(_ work: @escaping () -> T, done: @escaping (T) -> Void) {
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let value = work()
+            DispatchQueue.main.async {
+                self?.busy = false
+                done(value)
+                self?.refreshStatus()
             }
         }
     }
@@ -120,7 +430,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     /// Words the sidebar search matches, besides the title.
     var keywords: [String] {
         switch self {
-        case .pointer: return ["shape", "pointer size", "scale", "triangle", "lapsus", "dot", "svg"]
+        case .pointer: return ["shape", "pointer size", "scale", "triangle", "dot", "svg"]
         case .colors: return ["outline", "fill", "outline width", "opacity", "follow system settings", "reset colors"]
         case .status: return ["service", "running", "stopped", "start", "stop", "re-register", "verification", "log", "login items"]
         case .advanced: return ["redraw", "forcerefresh", "customized", "full disk access"]
@@ -683,6 +993,7 @@ struct StatusPane: View {
         .onDisappear { model.stopLogWatch() }
     }
 }
+}
 
 /// Read-only, selectable, monospaced log text that follows the bottom unless
 /// the user scrolled up.
@@ -788,6 +1099,51 @@ enum PaneColors {
 }
 
 /// NSSlider with tick marks (Normal … Large).
+/// Shape popup: Triangle, Dot, Custom SVG… (opens the file importer).
+struct ShapePopup: NSViewRepresentable {
+    @ObservedObject var model: PaneModel
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItems(withTitles: ["Triangle", "Dot"])
+        popup.menu?.addItem(.separator())
+        popup.addItem(withTitle: "Custom SVG…")
+        popup.target = context.coordinator
+        popup.action = #selector(Coordinator.changed(_:))
+        return popup
+    }
+
+    func updateNSView(_ popup: NSPopUpButton, context: Context) {
+        context.coordinator.model = model
+        switch model.settings.shape.lowercased() {
+        case "", "triangle", "lapsus", "default", "artwork":
+            popup.selectItem(withTitle: "Triangle")
+        case "dot":
+            popup.selectItem(withTitle: "Dot")
+        default:
+            popup.selectItem(withTitle: "Custom SVG…")
+            popup.toolTip = model.settings.shape
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    final class Coordinator: NSObject {
+        var model: PaneModel
+        init(model: PaneModel) { self.model = model }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            let title = sender.titleOfSelectedItem ?? "Triangle"
+            if title == "Custom SVG…" {
+                model.importingSVG = true
+                return
+            }
+            let value = title.lowercased()
+            model.update { $0.shape = value }
+        }
+    }
+}
+
 struct TickSlider: NSViewRepresentable {
     var value: Double
     var range: ClosedRange<Double>

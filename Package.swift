@@ -21,7 +21,6 @@ let package = Package(
             resources: [
                 .copy("Resources/cursoroutline.svg"),
                 .copy("Resources/IBeam.svg"),
-                .copy("Resources/lapsus.svg")
             ],
             linkerSettings: [
                 .linkedFramework("AppKit"),

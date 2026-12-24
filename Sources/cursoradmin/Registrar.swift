@@ -154,7 +154,7 @@ enum CursorRegistrar {
         let appearance = AppearanceResolver.resolve()
         _ = appearance
         var checks: [RegistrationCheck] = []
-        // The triangle's hotspot is (0, 0); dot, Lapsus and custom shapes can differ.
+        // The triangle's hotspot is (0, 0); dot and custom shapes can differ.
         let factor = CGFloat(AppSettings.clampScale(SettingsStore.load().scale))
         let base = ShapeResolver.resolve().artwork.hotspot
         let pointerHotspot = CGPoint(x: base.x * factor, y: base.y * factor)

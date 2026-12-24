@@ -165,7 +165,7 @@ struct AppSettings: Equatable {
     var outlineColor: RGBAColor?
     var outlineWidth: Double?
     var opacity: Double
-    /// Pointer shape: triangle, lapsus, dot, or an absolute path to an SVG file.
+    /// Pointer shape: triangle, dot, or an absolute path to an SVG file. A saved "lapsus" resolves to triangle.
     var shape: String
     /// Pointer size multiplier, 1.0 to 4.0 (default 1.0). The registered cursor
     /// bitmaps get this logical size, on top of the System Settings pointer size.

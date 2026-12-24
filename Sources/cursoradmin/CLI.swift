@@ -280,14 +280,14 @@ enum CLI {
         case "shape":
             if value.isEmpty || ["artwork", "default", "triangle"].contains(lowered) {
                 settings.shape = "triangle"
-            } else if ["lapsus", "dot"].contains(lowered) {
+            } else if ["dot"].contains(lowered) {
                 settings.shape = lowered
             } else if value.hasPrefix("/") {
                 settings.shape = value
             } else if value.hasPrefix("~/") {
                 settings.shape = NSHomeDirectory() + String(value.dropFirst(1))
             } else {
-                throw CLIError.message("shape expects triangle, lapsus, dot, or an absolute path to an SVG file (artwork or default resets to triangle)")
+                throw CLIError.message("shape expects triangle, dot, or an absolute path to an SVG file (artwork or default resets to triangle)")
             }
         case "scale":
             if value.isEmpty || ["default", "system", "artwork"].contains(lowered) {
@@ -400,7 +400,7 @@ enum CLI {
         cursoradmin uninstall [--yes] [--keep-app]
 
         Settings keys: followSystemColors, overrideCustomizedFlag, forceRefresh, fillColor, outlineColor, outlineWidth, opacity, shape, scale.
-        Shape: triangle (default), lapsus, dot, or an absolute path to an SVG file. artwork or default resets to triangle.
+        Shape: triangle (default), dot, or an absolute path to an SVG file. artwork or default resets to triangle.
         Scale: pointer size from 1.0 to 4.0 (default 1.0). default resets to 1.0.
         Uninstall: restores the system cursors, unregisters the background service, removes the CLI symlink, settings and log, and moves cursoradmin.app to the Trash. Asks first; --yes skips the question, --keep-app leaves the app in place.
         Write an empty value or "system" to follow System Settings.

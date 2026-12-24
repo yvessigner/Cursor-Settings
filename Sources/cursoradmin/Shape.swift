@@ -2,13 +2,13 @@ import CoreGraphics
 import Foundation
 
 /// The pointer shape chosen with "cursor:shape".
-/// Built-ins: triangle (the Magnes artwork, default), lapsus (the Lapsus
-/// "centered" variant of the same arrow), dot (an iPadOS-style circle).
+/// Built-ins: triangle (the Magnes artwork, default) and dot (an iPadOS-style
+/// circle). A saved "lapsus" is treated as triangle.
 /// Anything else is an absolute path to an SVG file.
 struct ResolvedShape {
     /// The stored setting.
     var requested: String
-    /// The shape actually drawn: triangle, lapsus, dot, or the custom path.
+    /// The shape actually drawn: triangle, dot, or the custom path.
     var effective: String
     /// builtin, custom or fallback.
     var source: String
@@ -17,27 +17,28 @@ struct ResolvedShape {
 }
 
 enum ShapeResolver {
-    static let builtins = ["triangle", "lapsus", "dot"]
+    static let builtins = ["triangle", "dot"]
     private static var lastLoggedError: String?
 
     static func resolve(settings: AppSettings = SettingsStore.load()) -> ResolvedShape {
         let requested = settings.shape.trimmingCharacters(in: .whitespacesAndNewlines)
         let lowered = requested.lowercased()
         do {
-            if requested.isEmpty || lowered == "triangle" || lowered == "default" || lowered == "artwork" {
+            if lowered == "lapsus" {
+                // Lapsus looked the same as the triangle and was removed. Map it
+                // silently, with one log line.
+                logOnce("shape lapsus is no longer available; using triangle")
+            }
+            if requested.isEmpty || lowered == "triangle" || lowered == "lapsus" || lowered == "default" || lowered == "artwork" {
                 return ResolvedShape(requested: requested.isEmpty ? "triangle" : requested, effective: "triangle",
                                      source: "builtin", error: nil, artwork: try ArtworkLoader.loadPointer())
-            }
-            if lowered == "lapsus" {
-                return ResolvedShape(requested: requested, effective: "lapsus", source: "builtin", error: nil,
-                                     artwork: try ArtworkLoader.loadLapsus())
             }
             if lowered == "dot" {
                 return ResolvedShape(requested: requested, effective: "dot", source: "builtin", error: nil,
                                      artwork: ArtworkLoader.dot())
             }
             guard requested.hasPrefix("/") else {
-                throw ArtworkError.parse("shape must be triangle, lapsus, dot, or an absolute path to an SVG file")
+                throw ArtworkError.parse("shape must be triangle, dot, or an absolute path to an SVG file")
             }
             let artwork = try ArtworkLoader.loadCustom(path: requested)
             return ResolvedShape(requested: requested, effective: requested, source: "custom", error: nil, artwork: artwork)
@@ -88,25 +89,6 @@ enum ShapeResolver {
 }
 
 extension ArtworkLoader {
-    /// Lapsus assets/cursoroutline_center.svg: the same arrow as cursoroutline.svg,
-    /// moved by (+24, +7.485) in the 160-unit viewBox. The hotspot moves with the
-    /// tip, so clicks land on the tip as with the triangle.
-    static func loadLapsus() throws -> CursorArtwork {
-        let svg = try loadSVG(named: "lapsus")
-        let paths = try SVGDocument.parse(svg)
-        guard paths.count >= 2 else {
-            throw ArtworkError.parse("lapsus.svg needs a fill path and an outline path")
-        }
-        let unit = pointerPointSize.width / 160
-        return CursorArtwork(
-            fill: paths[0],
-            outline: paths[1],
-            viewBox: CGSize(width: 160, height: 160),
-            pointSize: pointerPointSize,
-            hotspot: CGPoint(x: 24 * unit, y: 7.485 * unit)
-        )
-    }
-
     /// iPadOS-style filled circle with a ring outline, centered, hotspot at the center.
     /// The outer diameter (about 19 pt of the 24 pt box) is close to the triangle's size.
     static func dot() -> CursorArtwork {
