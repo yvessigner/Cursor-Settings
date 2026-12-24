@@ -570,7 +570,7 @@ struct ColorWell: NSViewRepresentable {
     var enabled: Bool
 
     func makeNSView(context: Context) -> NSColorWell {
-        let well = NSColorWell(style: .minimal)
+        let well = ActivatingColorWell(style: .minimal)
         well.target = context.coordinator
         well.action = #selector(Coordinator.changed(_:))
         well.wantsLayer = true
@@ -695,5 +695,32 @@ struct NumericEntry: NSViewRepresentable {
             }
             return false
         }
+    }
+}
+
+/// Color well that makes cursoradmin the active app and brings the color panel
+/// to the front when it is clicked, so the panel's title and controls are live.
+final class ActivatingColorWell: NSColorWell {
+    override func mouseDown(with event: NSEvent) {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        super.mouseDown(with: event)
+        let panel = NSColorPanel.shared
+        panel.worksWhenModal = true
+        panel.becomesKeyOnlyIfNeeded = false
+        if panel.isVisible {
+            panel.orderFrontRegardless()
+            panel.makeKey()
+        }
+    }
+
+    override func activate(_ exclusive: Bool) {
+        NSApp.activate(ignoringOtherApps: true)
+        super.activate(exclusive)
+        let panel = NSColorPanel.shared
+        panel.orderFrontRegardless()
+        panel.makeKey()
     }
 }

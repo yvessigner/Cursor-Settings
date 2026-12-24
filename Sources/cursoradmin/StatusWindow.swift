@@ -31,6 +31,10 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // A settings window must be able to become key, and so must the color
+        // panel it opens. Let both work even if a modal session is running.
+        NSColorPanel.shared.worksWhenModal = true
+        NSColorPanel.shared.becomesKeyOnlyIfNeeded = false
 
         let hosting = NSHostingView(rootView: SettingsPane(model: model))
         window.contentView = hosting
@@ -82,9 +86,18 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         if !window.isVisible {
             window.center()
         }
+        // The daemon runs as a prohibited (background-only) app and a Finder
+        // launch as an accessory app. Neither reliably becomes the active app,
+        // so its windows and the color panel stay gray. Become a regular app
+        // while the window is open.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
+        // Activation can settle one turn of the run loop later.
+        DispatchQueue.main.async { [window] in
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     // MARK: - Actions

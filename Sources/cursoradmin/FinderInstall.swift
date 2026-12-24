@@ -28,7 +28,9 @@ enum FinderInstall {
 
     static func run() -> Int32 {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        // Opened from Finder: a regular app, so its windows and the color panel
+        // can become active. The process exits when the window closes.
+        app.setActivationPolicy(.regular)
         app.activate(ignoringOtherApps: true)
 
         guard let binary = bundledBinaryPath() else {
@@ -59,8 +61,7 @@ enum FinderInstall {
         }
         showingStatus = true
 
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
+        // StatusWindowController.show() makes the app regular and activates it.
         _ = presentInstalledStatus()
     }
 
@@ -69,7 +70,8 @@ enum FinderInstall {
         showingStatus = false
         statusController = nil
         if CommandLine.arguments.contains("launchd"), LaunchAgent.isRunning() {
-            NSApp.setActivationPolicy(.prohibited)
+            // Back to a background app, so no Dock icon stays behind.
+            NSApp.setActivationPolicy(.accessory)
         }
     }
 
