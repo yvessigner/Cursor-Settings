@@ -605,6 +605,39 @@ private struct SidebarTileShape: View {
     }
 }
 
+/// Standard-size search field (about 24 pt), instead of the tall searchable capsule.
+struct SidebarSearchField: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = "Search"
+        field.controlSize = .regular
+        field.delegate = context.coordinator
+        field.sendsSearchStringImmediately = true
+        field.sendsWholeSearchString = false
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.owner = self
+        if field.stringValue != text, field.currentEditor() == nil {
+            field.stringValue = text
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var owner: SidebarSearchField
+        init(owner: SidebarSearchField) { self.owner = owner }
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            owner.text = field.stringValue
+        }
+    }
+}
+
 // MARK: - Pane
 
 struct SettingsPane: View {
