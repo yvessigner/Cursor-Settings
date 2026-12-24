@@ -170,6 +170,8 @@ struct AppSettings: Equatable {
     /// Pointer size multiplier, 1.0 to 4.0 (default 1.0). The registered cursor
     /// bitmaps get this logical size, on top of the System Settings pointer size.
     var scale: Double
+    /// Sidebar icons: "colored" (default) or "monochrome".
+    var sidebarIcons: String
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -180,7 +182,8 @@ struct AppSettings: Equatable {
         outlineWidth: nil,
         opacity: 1,
         shape: "triangle",
-        scale: 1
+        scale: 1,
+        sidebarIcons: "colored"
     )
 
     static let minimumScale = 1.0
@@ -200,8 +203,11 @@ struct AppSettings: Equatable {
         "outlineWidth",
         "opacity",
         "shape",
-        "scale"
+        "scale",
+        "sidebarIcons"
     ]
+
+    var monochromeSidebarIcons: Bool { sidebarIcons == "monochrome" }
 }
 
 enum SettingsStore {
@@ -233,6 +239,9 @@ enum SettingsStore {
         }
         if let shape = defaults.string(forKey: "shape"), !shape.isEmpty {
             settings.shape = shape
+        }
+        if let icons = defaults.string(forKey: "sidebarIcons"), icons.lowercased() == "monochrome" {
+            settings.sidebarIcons = "monochrome"
         }
         if defaults.object(forKey: "scale") != nil {
             settings.scale = AppSettings.clampScale(defaults.double(forKey: "scale"))
@@ -270,6 +279,11 @@ enum SettingsStore {
             defaults.removeObject(forKey: "scale")
         } else {
             defaults.set(AppSettings.clampScale(settings.scale), forKey: "scale")
+        }
+        if settings.sidebarIcons == "monochrome" {
+            defaults.set("monochrome", forKey: "sidebarIcons")
+        } else {
+            defaults.removeObject(forKey: "sidebarIcons")
         }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)

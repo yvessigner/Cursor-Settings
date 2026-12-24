@@ -120,6 +120,7 @@ enum CLI {
         print("cursoradmin:macOS = \"\(versionString)\"")
         print("cursoradmin:scale = \(CursorRegistrar.currentScale())")
         print("cursoradmin:pointerScale = \(settings.scale)")
+        print("cursoradmin:sidebarIcons = \"\(settings.sidebarIcons)\"")
         print("cursoradmin:systemColorsReadable = \(appearance.system.readable ? "yes" : "no")")
         if let error = appearance.system.readError {
             print("cursoradmin:systemColorsError = \"\(escape(error))\"")
@@ -165,6 +166,13 @@ enum CLI {
         }
 
         let joined = args.joined(separator: " ")
+        // "cursoradmin settings sidebarIcons monochrome": a key and a value separated by a space.
+        if !joined.contains("="), args.count >= 2, normalizeKey(args[0]) == "sidebarIcons" {
+            try writeSetting(key: args[0], value: stripQuotes(args.dropFirst().joined(separator: " ")))
+            try printSetting(args[0])
+            return
+        }
+
         if let eq = joined.range(of: "=") {
             let key = String(joined[..<eq.lowerBound]).trimmingCharacters(in: .whitespaces)
             let value = String(joined[eq.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -211,6 +219,8 @@ enum CLI {
             print("cursor:scale = \(settings.scale)")
         case "shape":
             print("cursor:shape = \"\(settings.shape)\"")
+        case "sidebarIcons":
+            print("cursor:sidebarIcons = \"\(settings.sidebarIcons)\"")
         default:
             throw CLIError.message("unknown setting \(rawKey)")
         }
@@ -307,6 +317,14 @@ enum CLI {
                 settings.opacity = opacity
             } else {
                 throw CLIError.message("opacity expects a number from 0 to 1")
+            }
+        case "sidebarIcons":
+            if follow || ["colored", "color", "colour"].contains(lowered) {
+                settings.sidebarIcons = "colored"
+            } else if ["monochrome", "mono", "gray", "grey"].contains(lowered) {
+                settings.sidebarIcons = "monochrome"
+            } else {
+                throw CLIError.message("sidebarIcons expects colored or monochrome")
             }
         default:
             throw CLIError.message("unknown setting \(rawKey)")

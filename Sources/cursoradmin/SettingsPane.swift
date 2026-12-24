@@ -542,16 +542,27 @@ final class SidebarSizeDefaults: ObservableObject {
 
 /// Small colored rounded-square icon with a white SF Symbol, like System Settings.
 /// The tile follows the system sidebar icon size and updates live.
+/// How an icon tile is drawn.
+enum SidebarTileStyle {
+    /// Colored tile with a white glyph.
+    case colored
+    /// Sidebar row in monochrome mode: a plain glyph in the secondary color, no tile.
+    case monochromeGlyph
+    /// Hero card in monochrome mode: a neutral gray tile with a white glyph.
+    case grayTile
+}
+
 struct SidebarTile: View {
     let item: SidebarItem
     /// Multiplier for larger uses, such as the hero card.
     var scale: CGFloat = 1
+    var style: SidebarTileStyle = .colored
 
     var body: some View {
         if #available(macOS 14.0, *) {
-            EnvironmentSizedSidebarTile(item: item, scale: scale)
+            EnvironmentSizedSidebarTile(item: item, scale: scale, style: style)
         } else {
-            DefaultsSizedSidebarTile(item: item, scale: scale)
+            DefaultsSizedSidebarTile(item: item, scale: scale, style: style)
         }
     }
 }
@@ -560,6 +571,7 @@ struct SidebarTile: View {
 private struct EnvironmentSizedSidebarTile: View {
     let item: SidebarItem
     var scale: CGFloat = 1
+    var style: SidebarTileStyle = .colored
     @Environment(\.sidebarRowSize) private var rowSize
 
     var body: some View {
@@ -569,43 +581,66 @@ private struct EnvironmentSizedSidebarTile: View {
         case .large: mode = 3
         default: mode = 2
         }
-        return SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: mode) * scale)
+        return SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: mode) * scale, style: style)
     }
 }
 
 private struct DefaultsSizedSidebarTile: View {
     let item: SidebarItem
     var scale: CGFloat = 1
+    var style: SidebarTileStyle = .colored
     @StateObject private var size = SidebarSizeDefaults()
 
     var body: some View {
-        SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: size.mode) * scale)
+        SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: size.mode) * scale, style: style)
     }
 }
 
 private struct SidebarTileShape: View {
     let item: SidebarItem
     let side: CGFloat
+    var style: SidebarTileStyle = .colored
+
+    private var tileFill: AnyShapeStyle {
+        switch style {
+        case .grayTile:
+            return AnyShapeStyle(LinearGradient(
+                colors: [Color(nsColor: .systemGray).opacity(0.85), Color(nsColor: .systemGray)],
+                startPoint: .top, endPoint: .bottom))
+        default:
+            return AnyShapeStyle(item.tileColor)
+        }
+    }
+
+    @ViewBuilder private var glyph: some View {
+        if item == .pointer {
+            PointerGlyph()
+                .fill(style == .monochromeGlyph ? Color.secondary : Color.white)
+        } else {
+            Image(systemName: item.symbol)
+                .resizable()
+                .scaledToFit()
+                .font(.body.weight(.semibold))
+                .foregroundColor(style == .monochromeGlyph ? .secondary : .white)
+        }
+    }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: side * 0.25, style: .continuous)
-            .fill(item.tileColor)
-            .frame(width: side, height: side)
-            .overlay(
-                Group {
-                    if item == .pointer {
-                        PointerGlyph()
-                            .fill(Color.white)
-                    } else {
-                        Image(systemName: item.symbol)
-                            .resizable()
-                            .scaledToFit()
-                            .font(.body.weight(.semibold))
-                            .foregroundColor(.white)
-                    }
-                }
-                .padding(side * 0.22)
-            )
+        if style == .monochromeGlyph {
+            // Plain template-style glyph, like Finder's sidebar. It follows the
+            // row's selection tint through the foreground style when selected.
+            glyph
+                .padding(side * 0.08)
+                .frame(width: side, height: side)
+        } else {
+            RoundedRectangle(cornerRadius: side * 0.25, style: .continuous)
+                .fill(tileFill)
+                .frame(width: side, height: side)
+                .overlay(
+                    glyph
+                        .padding(side * 0.22)
+                )
+        }
     }
 }
 
@@ -682,7 +717,7 @@ struct SettingsPane: View {
                             Label {
                                 Text(item.title)
                             } icon: {
-                                SidebarTile(item: item)
+                                SidebarTile(item: item, style: model.settings.monochromeSidebarIcons ? .monochromeGlyph : .colored)
                             }
                             .tag(item)
                         }
@@ -783,7 +818,7 @@ struct SettingsPane: View {
 
     private var pointerPane: some View {
         Form {
-            PaneHero(item: navigation.selection)
+            PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
                 LabeledContent("Shape") {
                     ShapePopup(model: model)
@@ -856,7 +891,7 @@ struct SettingsPane: View {
 
     private var colorsPane: some View {
         Form {
-            PaneHero(item: navigation.selection)
+            PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
                 LabeledContent("Pointer outline color") {
                     ColorWell(color: outlineBinding, enabled: !model.settings.followSystemColors)
@@ -962,8 +997,16 @@ struct SettingsPane: View {
 
     private var advancedPane: some View {
         Form {
-            PaneHero(item: navigation.selection)
+            PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
+                Picker("Icons", selection: Binding(
+                    get: { model.settings.monochromeSidebarIcons ? "monochrome" : "colored" },
+                    set: { value in model.update { $0.sidebarIcons = value == "monochrome" ? "monochrome" : "colored" } }
+                )) {
+                    Text("Colored").tag("colored")
+                    Text("Monochrome").tag("monochrome")
+                }
+                .pickerStyle(.segmented)
                 Toggle(isOn: Binding(
                     get: { model.settings.forceRefresh },
                     set: { value in model.update { $0.forceRefresh = value } }
@@ -999,7 +1042,7 @@ struct SettingsPane: View {
 
     private var aboutPane: some View {
         Form {
-            PaneHero(item: navigation.selection)
+            PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
                 LabeledContent("Version", value: AppInfo.version)
                 LabeledContent("Build SDK", value: AppInfo.sdkStamp)
@@ -1048,6 +1091,8 @@ struct SettingsPane: View {
 /// secondary description.
 struct PaneHero: View {
     let item: SidebarItem
+    /// Follows the Icons setting: monochrome draws a neutral gray tile.
+    var monochrome = false
 
     private var description: String {
         switch item {
@@ -1062,7 +1107,7 @@ struct PaneHero: View {
     var body: some View {
         Section {
             VStack(spacing: 8) {
-                SidebarTile(item: item, scale: 3)
+                SidebarTile(item: item, scale: 3, style: monochrome ? .grayTile : .colored)
                 Text(item.title)
                     .font(.largeTitle.bold())
                 Text(description)
@@ -1082,7 +1127,7 @@ struct StatusPane: View {
 
     var body: some View {
         Form {
-            PaneHero(item: .status)
+            PaneHero(item: .status, monochrome: model.settings.monochromeSidebarIcons)
 
             Section {
                 LabeledContent {
