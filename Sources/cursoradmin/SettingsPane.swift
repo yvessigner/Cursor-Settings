@@ -501,7 +501,7 @@ struct SidebarTile: View {
 
 struct SettingsPane: View {
     @ObservedObject var model: PaneModel
-    @StateObject private var navigation = NavigationModel()
+    @ObservedObject var navigation: NavigationModel
 
     private var visibleItems: [SidebarItem] {
         let query = navigation.search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -519,52 +519,12 @@ struct SettingsPane: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 215, ideal: 228, max: 240)
-        } detail: {
-            detail
-        }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 760, minHeight: 560)
-        .confirmationDialog(
-            "Uninstall cursoradmin?",
-            isPresented: $model.confirmUninstall,
-            titleVisibility: .visible
-        ) {
-            Button("Uninstall", role: .destructive) {
-                model.controller?.performUninstall()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(Uninstaller.confirmationText(options: Uninstaller.Options()))
-        }
-        .confirmationDialog(
-            "Clear the log?",
-            isPresented: $model.confirmClearLog,
-            titleVisibility: .visible
-        ) {
-            Button("Clear", role: .destructive) {
-                model.clearLog()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This empties ~/Library/Logs/cursoradmin.log.")
-        }
-        .fileImporter(
-            isPresented: $model.importingSVG,
-            allowedContentTypes: [UTType(filenameExtension: "svg") ?? .xml],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                model.update { $0.shape = url.path }
-            }
-        }
+        sidebar
     }
-
     private var sidebar: some View {
         VStack(spacing: 0) {
             accountRow
+                .padding(.top, 30)
             List(selection: selectionBinding) {
                 ForEach(visibleItems) { item in
                     Label {
@@ -578,7 +538,6 @@ struct SettingsPane: View {
             .listStyle(.sidebar)
         }
         .searchable(text: $navigation.search, placement: .sidebar, prompt: "Search")
-        .modifier(HideSidebarToggle())
     }
 
     /// Like the Apple Account row at the top of the System Settings sidebar.
@@ -616,7 +575,9 @@ struct SettingsPane: View {
         return model.running ? "Running" : "Stopped"
     }
 
-    private var detail: some View {
+    /// The detail column. The back/forward buttons and the pane title are
+    /// AppKit toolbar items, so they sit right after the sidebar.
+    var detail: some View {
         Group {
             switch navigation.selection {
             case .pointer: pointerPane
@@ -626,27 +587,38 @@ struct SettingsPane: View {
             case .about: aboutPane
             }
         }
-        .navigationTitle(navigation.selection.title)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                ControlGroup {
-                    Button {
-                        navigation.goBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .disabled(!navigation.canGoBack)
-                    .keyboardShortcut("[", modifiers: .command)
-                    .help("Back")
-                    Button {
-                        navigation.goForward()
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .disabled(!navigation.canGoForward)
-                    .keyboardShortcut("]", modifiers: .command)
-                    .help("Forward")
-                }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .confirmationDialog(
+            "Uninstall cursoradmin?",
+            isPresented: $model.confirmUninstall,
+            titleVisibility: .visible
+        ) {
+            Button("Uninstall", role: .destructive) {
+                model.controller?.performUninstall()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Uninstaller.confirmationText(options: Uninstaller.Options()))
+        }
+        .confirmationDialog(
+            "Clear the log?",
+            isPresented: $model.confirmClearLog,
+            titleVisibility: .visible
+        ) {
+            Button("Clear", role: .destructive) {
+                model.clearLog()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This empties ~/Library/Logs/cursoradmin.log.")
+        }
+        .fileImporter(
+            isPresented: $model.importingSVG,
+            allowedContentTypes: [UTType(filenameExtension: "svg") ?? .xml],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                model.update { $0.shape = url.path }
             }
         }
     }
@@ -914,7 +886,7 @@ struct StatusPane: View {
     @ObservedObject var model: PaneModel
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section {
                     HStack(spacing: 8) {
@@ -975,19 +947,29 @@ struct StatusPane: View {
             }
                 }
 
-                Section("Log") {
-                    LogView(text: model.logText)
-                        .frame(minHeight: 200, idealHeight: 240)
-                    HStack {
-                        Button("Copy") { model.copyLog() }
-                        Button("Clear…") { model.confirmClearLog = true }
-                        Button("Reveal in Finder") { model.revealLog() }
-                        Spacer()
-                    }
-                    .controlSize(.small)
-                }
             }
             .formStyle(.grouped)
+            .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Log")
+                    .font(.headline)
+                    .foregroundColor(.secondary)
+                LogView(text: model.logText)
+                    .frame(height: 240)
+                    .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                HStack {
+                    Button("Copy") { model.copyLog() }
+                    Button("Clear…") { model.confirmClearLog = true }
+                    Button("Reveal in Finder") { model.revealLog() }
+                    Spacer()
+                }
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+            Spacer(minLength: 0)
         }
         .onAppear { model.startLogWatch() }
         .onDisappear { model.stopLogWatch() }
@@ -1054,17 +1036,6 @@ struct LogView: NSViewRepresentable {
     }
 }
 
-/// Removes the sidebar toggle button, which is not needed here (macOS 14+).
-struct HideSidebarToggle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 14.0, *) {
-            content.toolbar(removing: .sidebarToggle)
-        } else {
-            content
-        }
-    }
-}
-
 enum AppInfo {
     static var version: String {
         let info = Bundle.main.infoDictionary
@@ -1073,12 +1044,13 @@ enum AppInfo {
         return "\(short) (\(build))"
     }
 
-    /// The SDK version the binary is stamped with (set by the Makefile with vtool).
+    /// The SDK the running binary is stamped with, and its minimum macOS,
+    /// read from the LC_BUILD_VERSION load command: "macOS 27.3 (min 13.0)".
     static var sdkStamp: String {
-        guard let sdk = Bundle.main.infoDictionary?["DTSDKName"] as? String else {
-            return "stamped by make (vtool -show-build shows it)"
+        guard let versions = MachOBuildVersion.read(Bundle.main.executableURL) else {
+            return "unknown"
         }
-        return sdk
+        return "macOS \(versions.sdk) (min \(versions.minos))"
     }
 }
 
