@@ -34,9 +34,11 @@ final class StatusWindowController: NSObject, NSWindowDelegate {
         )
         super.init()
         model.controller = self
-        // The pane name is the title, shown after the back/forward buttons.
+        // Like System Settings, the titlebar shows no title, only the
+        // back/forward capsule. The title stays set for the Window menu.
         window.title = navigation.selection.title
-        window.titleVisibility = .visible
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false

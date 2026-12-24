@@ -544,12 +544,14 @@ final class SidebarSizeDefaults: ObservableObject {
 /// The tile follows the system sidebar icon size and updates live.
 struct SidebarTile: View {
     let item: SidebarItem
+    /// Multiplier for larger uses, such as the hero card.
+    var scale: CGFloat = 1
 
     var body: some View {
         if #available(macOS 14.0, *) {
-            EnvironmentSizedSidebarTile(item: item)
+            EnvironmentSizedSidebarTile(item: item, scale: scale)
         } else {
-            DefaultsSizedSidebarTile(item: item)
+            DefaultsSizedSidebarTile(item: item, scale: scale)
         }
     }
 }
@@ -557,6 +559,7 @@ struct SidebarTile: View {
 @available(macOS 14.0, *)
 private struct EnvironmentSizedSidebarTile: View {
     let item: SidebarItem
+    var scale: CGFloat = 1
     @Environment(\.sidebarRowSize) private var rowSize
 
     var body: some View {
@@ -566,16 +569,17 @@ private struct EnvironmentSizedSidebarTile: View {
         case .large: mode = 3
         default: mode = 2
         }
-        return SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: mode))
+        return SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: mode) * scale)
     }
 }
 
 private struct DefaultsSizedSidebarTile: View {
     let item: SidebarItem
+    var scale: CGFloat = 1
     @StateObject private var size = SidebarSizeDefaults()
 
     var body: some View {
-        SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: size.mode))
+        SidebarTileShape(item: item, side: SidebarIconSize.tileSide(mode: size.mode) * scale)
     }
 }
 
@@ -668,9 +672,9 @@ struct SettingsPane: View {
         // own insets and the safe area below the titlebar.
         List(selection: selectionBinding) {
                 Section {
-                    accountRow
                     SidebarSearchField(text: $navigation.search)
                         .fixedSize(horizontal: false, vertical: true)
+                    accountRow
                 }
                 ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
                     Section {
@@ -779,6 +783,7 @@ struct SettingsPane: View {
 
     private var pointerPane: some View {
         Form {
+            PaneHero(item: navigation.selection)
             Section {
                 LabeledContent("Shape") {
                     ShapePopup(model: model)
@@ -851,6 +856,7 @@ struct SettingsPane: View {
 
     private var colorsPane: some View {
         Form {
+            PaneHero(item: navigation.selection)
             Section {
                 LabeledContent("Pointer outline color") {
                     ColorWell(color: outlineBinding, enabled: !model.settings.followSystemColors)
@@ -956,6 +962,7 @@ struct SettingsPane: View {
 
     private var advancedPane: some View {
         Form {
+            PaneHero(item: navigation.selection)
             Section {
                 Toggle(isOn: Binding(
                     get: { model.settings.forceRefresh },
@@ -992,6 +999,7 @@ struct SettingsPane: View {
 
     private var aboutPane: some View {
         Form {
+            PaneHero(item: navigation.selection)
             Section {
                 LabeledContent("Version", value: AppInfo.version)
                 LabeledContent("Build SDK", value: AppInfo.sdkStamp)
@@ -1035,6 +1043,39 @@ struct SettingsPane: View {
     }
 }
 
+/// Hero card at the top of each pane, like the General card in System Settings:
+/// a large centered tile, the pane name in large bold text, and a one-line
+/// secondary description.
+struct PaneHero: View {
+    let item: SidebarItem
+
+    private var description: String {
+        switch item {
+        case .pointer: return "Pointer shape and size."
+        case .colors: return "Pointer outline and fill colors, outline width and opacity."
+        case .status: return "Background service status, recent activity and the log."
+        case .advanced: return "Redraw and System Settings color options."
+        case .about: return "Version, build and uninstall."
+        }
+    }
+
+    var body: some View {
+        Section {
+            VStack(spacing: 8) {
+                SidebarTile(item: item, scale: 3)
+                Text(item.title)
+                    .font(.largeTitle.bold())
+                Text(description)
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical)
+        }
+    }
+}
+
 /// The Status pane: service controls, recent status lines and the live log.
 struct StatusPane: View {
     @ObservedObject var model: PaneModel
@@ -1042,6 +1083,7 @@ struct StatusPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
+                PaneHero(item: .status)
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "circle.fill")
