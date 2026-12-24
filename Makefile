@@ -79,13 +79,7 @@ uninstall:
 
 # Ejects every mounted cursoradmin disk image, so an old copy is not left mounted.
 detach-dmg:
-	@hdiutil info | awk '/^image-path/ { img = $$0; sub(/^image-path[[:space:]]*:[[:space:]]*/, "", img) } /^\/dev\// && index($$0, "/Volumes/") { mnt = substr($$0, index($$0, "/Volumes/")); if (img ~ /cursoradmin\.dmg$$/ || mnt ~ /^\/Volumes\/cursoradmin/) print $$1 }' | sort -u | while read dev; do \
-		echo "Detaching $$dev"; \
-		hdiutil detach "$$dev" -quiet || hdiutil detach "$$dev" -force -quiet || true; \
-	done
-		echo "Detaching $$dev"; \
-		hdiutil detach "$$dev" -quiet || hdiutil detach "$$dev" -force -quiet || true; \
-	done
+	@/bin/sh scripts/detach-dmg.sh || true
 
 # Builds the disk image. Does not open it; run: open .build/cursoradmin.dmg
 dmg: app detach-dmg
