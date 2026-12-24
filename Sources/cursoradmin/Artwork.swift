@@ -60,7 +60,7 @@ enum ArtworkLoader {
         )
     }
 
-    private static func loadSVG(named name: String) throws -> String {
+    static func loadSVG(named name: String) throws -> String {
         let file = "\(name).svg"
         var candidates: [URL] = []
         if let url = Bundle.main.url(forResource: name, withExtension: "svg") {
@@ -150,7 +150,7 @@ enum SVGDocument {
             }
             if paths.count > before {
                 paths[paths.count - 1].fillNone = paintIsNone("fill", in: attrs, svg: svg)
-                paths[paths.count - 1].stroked = hasStroke(in: attrs, svg: svg)
+                paths[paths.count - 1].stroked = hasStroke(attrs, svg: svg)
             }
         }
         if paths.isEmpty {
