@@ -193,7 +193,9 @@ enum CursorRegistrar {
             let assignment = settings.assignment(for: type)
             guard let cursor = render(assignment: assignment, type: type, appearance: appearance) else { continue }
             for name in type.names {
-                checks.append(verify(name: name, size: cursor.size, hotspot: cursor.hotspot))
+                // Compare against exactly what applyCurrentAppearance registers,
+                // including the shadow padding in size, hotspot and image pixels.
+                checks.append(verify(name: name, size: cursor.size, hotspot: cursor.hotspot, expectedImages: cursor.images))
             }
         }
         return checks
@@ -250,7 +252,7 @@ enum CursorRegistrar {
         expectedImages: [CGImage]? = nil
     ) -> RegistrationCheck {
         guard let snapshot = copyCursor(name) else {
-            return RegistrationCheck(name: name, registered: false, verified: false, detail: "read-back failed")
+            return RegistrationCheck(name: name, registered: false, verified: false, detail: "mismatch: read-back failed")
         }
         let sizeOK = abs(snapshot.size.width - size.width) < 0.5 && abs(snapshot.size.height - size.height) < 0.5
         let hotOK = abs(snapshot.hotspot.x - hotspot.x) < 0.5 && abs(snapshot.hotspot.y - hotspot.y) < 0.5
@@ -270,7 +272,12 @@ enum CursorRegistrar {
             imagesOK = first.width == Int(size.width) || snapshot.images.contains(where: { $0.width == Int(size.width) * 2 })
         }
         let verified = sizeOK && hotOK && framesOK && imagesOK
-        let detail = "size=\(fmt(snapshot.size.width))x\(fmt(snapshot.size.height)) hotspot=\(fmt(snapshot.hotspot.x)),\(fmt(snapshot.hotspot.y)) frames=\(snapshot.frameCount) images=\(snapshot.images.map { "\($0.width)x\($0.height)" }.joined(separator: ","))"
+        var problems: [String] = []
+        if !sizeOK { problems.append("size") }
+        if !hotOK { problems.append("hotspot") }
+        if !framesOK { problems.append("frames") }
+        if !imagesOK { problems.append("images") }
+        let detail = (problems.isEmpty ? "" : "mismatch: " + problems.joined(separator: "+") + "; ") + "size=\(fmt(snapshot.size.width))x\(fmt(snapshot.size.height)) hotspot=\(fmt(snapshot.hotspot.x)),\(fmt(snapshot.hotspot.y)) frames=\(snapshot.frameCount) images=\(snapshot.images.map { "\($0.width)x\($0.height)" }.joined(separator: ","))"
         return RegistrationCheck(name: name, registered: true, verified: verified, detail: detail)
     }
 

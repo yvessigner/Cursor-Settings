@@ -262,8 +262,13 @@ final class CursorDaemon: NSObject, NSApplicationDelegate {
             return
         }
         let checks = CursorRegistrar.verifyExpected()
-        if checks.contains(where: { !$0.verified }) {
-            reapply(reason: "poll")
+        let failed = checks.filter { !$0.verified }
+        if !failed.isEmpty {
+            let why = failed.map { check in
+                let reason = check.detail.split(separator: ";").first.map(String.init) ?? "mismatch"
+                return "\(check.name) \(reason.replacingOccurrences(of: "mismatch: ", with: ""))"
+            }.joined(separator: ", ")
+            reapply(reason: "poll: \(why)")
         }
     }
 

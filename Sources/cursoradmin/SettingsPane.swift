@@ -42,6 +42,9 @@ final class PaneModel: ObservableObject {
     @Published var importingSVG = false
     /// Recent status lines, oldest first. At most maxStatusLines are kept.
     @Published var statusLines: [StatusLine] = []
+    /// Recent "reapplied" lines from the background service log, oldest first.
+    @Published var daemonActivity: [StatusLine] = []
+    private var daemonActivityKey = ""
 
     static let maxStatusLines = 4
     /// True when the last start failed with exit 78; shows a Re-register button.
@@ -114,6 +117,17 @@ final class PaneModel: ObservableObject {
         if lines.last == "" { lines.removeLast() }
         if lines.count > 500 { lines = Array(lines.suffix(500)) }
         publishLog(lines.isEmpty ? "The log is empty" : lines.joined(separator: "\n"))
+        let reapplies = lines.filter { $0.contains("reapplied (") || $0.contains("apply failed") }.suffix(Self.maxStatusLines)
+        let activity = reapplies.map { line -> StatusLine in
+            let warning = line.contains("read-back failed") || line.contains("apply failed")
+            return StatusLine(kind: warning ? .warning : .ok, text: line)
+        }
+        let key = activity.map(\.text).joined(separator: "\n")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.daemonActivityKey != key else { return }
+            self.daemonActivityKey = key
+            self.daemonActivity = activity
+        }
     }
 
     private func publishLog(_ text: String) {
@@ -1496,9 +1510,20 @@ struct StatusPane: View {
             }
 
             Section("Recent activity") {
-                if model.statusLines.isEmpty && !model.needsLoginItems {
+                if model.statusLines.isEmpty && model.daemonActivity.isEmpty && !model.needsLoginItems {
                     Text("No recent activity")
                         .foregroundColor(.secondary)
+                }
+                ForEach(model.daemonActivity) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: line.kind.symbol)
+                            .foregroundColor(line.kind == .warning ? .orange : .secondary)
+                        Text(line.text)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
                 }
                 ForEach(model.statusLines) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
