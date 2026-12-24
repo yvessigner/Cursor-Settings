@@ -30,9 +30,12 @@ enum CustomizedFlag {
 
     // MARK: - Preference access
 
-    /// Reads the flag from the preferences daemon. nil means the key is not set.
+    /// Reads the live flag from the preferences daemon (cfprefsd), after asking
+    /// it to refresh. cfprefsd holds the authoritative value and writes the
+    /// plist file lazily, so the file can lag behind in either direction.
+    /// nil means the key is not set.
     static func readFlag() -> Bool? {
-        _ = CFPreferencesSynchronize(domainName, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        _ = CFPreferencesAppSynchronize(domainName)
         guard let value = CFPreferencesCopyValue(
             key as CFString,
             domainName,
@@ -69,9 +72,8 @@ enum CustomizedFlag {
     }
 
     /// Reads cursorIsCustomized from ~/Library/Preferences/com.apple.universalaccess.plist
-    /// directly, bypassing the cfprefsd cache that CFPreferencesCopyValue sees.
-    /// "defaults read" also goes through cfprefsd, so the file is the check.
-    /// The file may lag a moment behind a successful write.
+    /// directly. Reported as extra information only: cfprefsd writes the file
+    /// lazily, so it may lag behind the live value.
     static func readFlagFromDisk() -> DiskFlag {
         let url = SystemPointerSettings.preferencesFileURL()
         let data: Data
@@ -114,7 +116,7 @@ enum CustomizedFlag {
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        return CFPreferencesSynchronize(domainName, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return CFPreferencesAppSynchronize(domainName)
     }
 
     private static func describe(_ value: Bool?) -> String {
@@ -184,11 +186,14 @@ enum CustomizedFlag {
             return
         }
 
-        // Decide from the preferences file, not the cfprefsd cache.
-        let beforeCached = readFlag()
+        // Decide from the live cfprefsd value. The file on disk can be stale in
+        // either direction, so it only adds a reason to write: if either says
+        // customized, write false.
+        let beforeLive = readFlag()
         let beforeDisk = readFlagFromDisk()
-        let before: Bool? = beforeDisk.isCustomized ?? beforeCached
-        rememberOriginalIfNeeded(current: before)
+        let liveCustomized = beforeLive == true
+        let diskCustomized = beforeDisk.isCustomized == true
+        rememberOriginalIfNeeded(current: beforeLive ?? beforeDisk.isCustomized)
 
         var report: [String: Any] = [
             "updated": ISO8601DateFormatter().string(from: Date()),
@@ -196,30 +201,36 @@ enum CustomizedFlag {
             "enabled": true,
             "fullDiskAccess": fullDiskAccessDescription(),
             "axSymbol": axSymbolAvailable ? "found" : "missing",
-            "flagBefore": beforeDisk.description,
-            "flagBeforeCached": describe(beforeCached),
+            "flagBefore": describe(beforeLive),
+            "flagBeforeLive": describe(beforeLive),
+            "flagBeforeCached": describe(beforeLive),
+            "flagBeforeOnDisk": beforeDisk.description,
             "savedOriginal": describe(savedOriginal)
         ]
 
-        if before == true {
+        if liveCustomized || diskCustomized {
             let synced = writeFlag(false)
+            // Tell the accessibility system whenever the live flag was 1, or
+            // when the file suggested it was.
             notifySystem(overridden: false)
-            let cached = readFlag()
+            // Fresh read of the live value after a new synchronize.
+            let afterLive = readFlag()
             let disk = readDiskWaiting(for: false)
-            // A write only counts when CFPreferencesSynchronize succeeded and
-            // the preferences file on disk really shows 0.
-            let succeeded = synced && disk.isCustomized == false
+            // A write counts when the synchronize succeeded and the live value
+            // reads back 0. The file on disk is reported but may lag.
+            let succeeded = synced && (afterLive ?? false) == false
             report["wrote"] = "false"
             report["synchronize"] = synced ? "yes" : "no"
-            report["flagAfterCached"] = describe(cached)
+            report["flagAfterLive"] = describe(afterLive)
+            report["flagAfterCached"] = describe(afterLive)
             report["flagAfter"] = disk.description
             report["flagAfterOnDisk"] = disk.description
-            report["readBackZero"] = disk.isCustomized == false ? "yes" : "no"
+            report["readBackZero"] = (afterLive ?? false) == false ? "yes" : "no"
             report["writeSucceeded"] = succeeded ? "yes" : "no"
             if !succeeded {
-                var why = synced ? "" : "CFPreferencesSynchronize failed"
-                if disk.isCustomized != false {
-                    why += (why.isEmpty ? "" : "; ") + "preferences file shows \(disk.description)"
+                var why = synced ? "" : "CFPreferencesAppSynchronize failed"
+                if (afterLive ?? false) != false {
+                    why += (why.isEmpty ? "" : "; ") + "live value still \(describe(afterLive))"
                 }
                 if fullDiskAccessDescription() == "no" {
                     why += "; the daemon has no Full Disk Access"
@@ -227,11 +238,13 @@ enum CustomizedFlag {
                 report["failure"] = why
             }
         } else {
+            let afterLive = readFlag()
             let disk = readFlagFromDisk()
-            report["wrote"] = "no (already \(describe(before)))"
+            report["wrote"] = "no (already \(describe(beforeLive)))"
+            report["flagAfterLive"] = describe(afterLive)
             report["flagAfter"] = disk.description
             report["flagAfterOnDisk"] = disk.description
-            report["readBackZero"] = disk.isCustomized == false ? "yes" : "no"
+            report["readBackZero"] = (afterLive ?? false) == false ? "yes" : "no"
         }
         saveReport(report)
     }
@@ -240,18 +253,23 @@ enum CustomizedFlag {
     @discardableResult
     static func restoreOriginal(reason: String) -> Bool {
         guard let original = savedOriginal else { return false }
+        let beforeLive = readFlag()
         let beforeDisk = readFlagFromDisk()
-        let before: Bool? = beforeDisk.isCustomized ?? readFlag()
         var synced = true
-        // Always write on restore unless the file already holds the original.
-        if beforeDisk.isCustomized != original {
+        var wrote = false
+        // Write on restore unless the live value already equals the original.
+        // An unset key counts as not customized (false).
+        if (beforeLive ?? false) != original {
             synced = writeFlag(original)
             notifySystem(overridden: original)
+            wrote = true
         }
-        let cached = readFlag()
+        let afterLive = readFlag()
         let disk = readDiskWaiting(for: original)
-        let restored = synced && disk.isCustomized == original
-        // Keep the saved original when the restore did not reach disk, so a
+        // Success: synchronize succeeded and the live value matches. The file
+        // on disk is reported but may lag.
+        let restored = synced && (afterLive ?? false) == original
+        // Keep the saved original when the restore did not stick, so a
         // later stop can try again.
         if restored {
             forgetOriginal()
@@ -263,16 +281,23 @@ enum CustomizedFlag {
             "fullDiskAccess": fullDiskAccessDescription(),
             "axSymbol": axSymbolAvailable ? "found" : "missing",
             "savedOriginal": describe(original),
-            "flagBefore": beforeDisk.description,
-            "wrote": describe(original),
+            "flagBefore": describe(beforeLive),
+            "flagBeforeLive": describe(beforeLive),
+            "flagBeforeOnDisk": beforeDisk.description,
+            "wrote": wrote ? describe(original) : "no (already \(describe(original)))",
             "synchronize": synced ? "yes" : "no",
-            "flagAfterCached": describe(cached),
+            "flagAfterLive": describe(afterLive),
+            "flagAfterCached": describe(afterLive),
             "flagAfter": disk.description,
             "flagAfterOnDisk": disk.description,
             "writeSucceeded": restored ? "yes" : "no"
         ]
         if !restored {
-            report["failure"] = "restore did not reach the preferences file (shows \(disk.description))"
+            var why = synced ? "" : "CFPreferencesAppSynchronize failed"
+            if (afterLive ?? false) != original {
+                why += (why.isEmpty ? "" : "; ") + "live value is \(describe(afterLive)), expected \(describe(original))"
+            }
+            report["failure"] = why
         }
         saveReport(report)
         return true
@@ -322,7 +347,7 @@ enum CustomizedFlag {
     static func logSummary() -> String {
         let r = lastReport
         guard !r.isEmpty else { return "customized flag: no report" }
-        let keys = ["reason", "fullDiskAccess", "flagBefore", "flagBeforeCached", "wrote", "synchronize", "flagAfterOnDisk", "readBackZero", "writeSucceeded", "failure", "savedOriginal"]
+        let keys = ["reason", "fullDiskAccess", "flagBeforeLive", "flagBeforeOnDisk", "wrote", "synchronize", "flagAfterLive", "flagAfterOnDisk", "readBackZero", "writeSucceeded", "failure", "savedOriginal"]
         let parts = keys.compactMap { key -> String? in
             guard let value = r[key] else { return nil }
             return "\(key)=\(value)"
@@ -343,7 +368,7 @@ enum CustomizedFlag {
         lines.append("cursoradmin:fullDiskAccess:thisProcess = \"\(fullDiskAccessDescription())\"")
         lines.append("cursoradmin:axSetCursorIsOverridden = \"\(axSymbolAvailable ? "found" : "missing")\"")
         if let report = NSDictionary(contentsOf: diagnosticsURL) as? [String: Any] {
-            for key in ["updated", "reason", "fullDiskAccess", "axSymbol", "savedOriginal", "flagBefore", "flagBeforeCached", "wrote", "synchronize", "flagAfterCached", "flagAfterOnDisk", "readBackZero", "writeSucceeded", "failure"] {
+            for key in ["updated", "reason", "fullDiskAccess", "axSymbol", "savedOriginal", "flagBefore", "flagBeforeLive", "flagBeforeCached", "flagBeforeOnDisk", "wrote", "synchronize", "flagAfterLive", "flagAfterCached", "flagAfter", "flagAfterOnDisk", "readBackZero", "writeSucceeded", "failure"] {
                 if let value = report[key] {
                     lines.append("cursoradmin:flagExperiment:\(key) = \"\(value)\"")
                 }
