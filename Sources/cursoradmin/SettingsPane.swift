@@ -868,14 +868,34 @@ struct SidebarSearchField: NSViewRepresentable {
         field.placeholderString = "Search"
         field.controlSize = .large
         field.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        Self.applySearchColors(field)
         field.delegate = context.coordinator
         field.sendsSearchStringImmediately = true
         field.sendsWholeSearchString = false
         return field
     }
 
+    /// Placeholder in placeholderTextColor, magnifier in secondaryLabelColor.
+    /// Semantic colors, so dark mode and accessibility settings carry over.
+    static func applySearchColors(_ field: NSSearchField) {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Search",
+            attributes: [.foregroundColor: NSColor.placeholderTextColor, .font: font]
+        )
+        if let cell = field.cell as? NSSearchFieldCell, let button = cell.searchButtonCell {
+            let config = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(hierarchicalColor: .secondaryLabelColor))
+            if let image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search")?
+                .withSymbolConfiguration(config) {
+                button.image = image
+            }
+        }
+    }
+
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.owner = self
+        Self.applySearchColors(field)
         if field.stringValue != text, field.currentEditor() == nil {
             field.stringValue = text
         }
