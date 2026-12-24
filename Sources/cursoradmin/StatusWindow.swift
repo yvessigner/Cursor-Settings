@@ -292,6 +292,12 @@ struct SettingsDetail: View {
     @ObservedObject var navigation: NavigationModel
 
     var body: some View {
-        SettingsPane(model: model, navigation: navigation).detail
+        let content = SettingsPane(model: model, navigation: navigation).detail
+        if #available(macOS 15.0, *) {
+            // Hide the toolbar background so the content scrolls under it.
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content
+        }
     }
 }
