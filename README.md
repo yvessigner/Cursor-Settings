@@ -50,7 +50,7 @@ If macOS blocks the app, open System Settings > Privacy & Security and choose Op
 
 The window is titled "cursoradmin" and quits when closed, while the background service keeps running. The sidebar lists Pointer, Colors, Status, Advanced and About, with a search field at the top.
 
-- **Pointer**: the Shape popup (Triangle, Dot, Classic arrow, Custom SVG…) with a preview, the **Pointer size** slider with a numeric field and stepper, a **Shadow** section (Shadow toggle, sliders for Opacity, Blur, Offset X and Offset Y (down), each with a numeric field and stepper, and **Reset shadow**; the sliders are disabled while Shadow is off), and the **Cursors** section with one popup per cursor type.
+- **Pointer**: the Shape popup (Triangle, Dot, Classic arrow, Custom SVG…) with a preview, the **Pointer size** slider with a numeric field and stepper, a **Shadow** section (Shadow toggle, sliders for Blur, Offset X and Offset Y (down), each with a numeric field and stepper, a Shadow color picker whose opacity slider sets the shadow opacity, and **Reset shadow**; the sliders and the picker are disabled while Shadow is off), and the **Cursors** section with one popup per cursor type.
 - **Colors**: **Pointer outline color** and **Pointer fill color**, outline width and opacity, **Follow System Settings colors**, and **Reset Colors**.
 - **Status**: service state, verification, recent activity and the log.
 - **Advanced**: the redraw toggle (`forceRefresh`), the customized-flag override toggle (`overrideCustomizedFlag`), and, when it applies, the Full Disk Access note.

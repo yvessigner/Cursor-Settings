@@ -1207,7 +1207,6 @@ struct SettingsPane: View {
                 )) {
                     Text("Shadow")
                 }
-                ShadowSliderRow(model: model, title: "Opacity", keyPath: \.shadowOpacity, range: 0...1, step: 0.01, scale: 100, suffix: "%", decimals: 0)
                 ShadowSliderRow(model: model, title: "Blur", keyPath: \.shadowBlur, range: 0...3, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
                 ShadowSliderRow(model: model, title: "Offset X", keyPath: \.shadowOffsetX, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
                 ShadowSliderRow(model: model, title: "Offset Y (down)", keyPath: \.shadowOffsetY, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
@@ -1215,14 +1214,18 @@ struct SettingsPane: View {
                     ColorPicker("", selection: Binding(
                         get: {
                             let c = model.settings.shadowColor ?? .black
-                            return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: 1)
+                            return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: model.settings.shadowOpacity)
                         },
                         set: { newColor in
                             let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? .black
                             let c = RGBAColor(red: Double(ns.redComponent), green: Double(ns.greenComponent), blue: Double(ns.blueComponent), alpha: 1)
-                            model.update { $0.shadowColor = c }
+                            let alpha = (Double(ns.alphaComponent) * 100).rounded() / 100
+                            model.update {
+                                $0.shadowColor = c
+                                $0.shadowOpacity = min(1, max(0, alpha))
+                            }
                         }
-                    ), supportsOpacity: false)
+                    ), supportsOpacity: true)
                     .labelsHidden()
                 }
                 .disabled(!model.settings.shadow)
