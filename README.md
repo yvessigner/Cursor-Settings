@@ -1,5 +1,5 @@
+<img width="890" height="630" alt="Screenshot 2026-12-25 at 13 27 03" src="https://github.com/user-attachments/assets/6e2fdb99-a9db-44f3-83a6-fe68de7c8e3c" />
 
-<img width="932" height="692" alt="Screenshot 2026-12-24 at 23 47 55" src="https://github.com/user-attachments/assets/0d7df624-5c3b-407b-8ba9-e0ada03862b8" />
 
 # cursoradmin
 
