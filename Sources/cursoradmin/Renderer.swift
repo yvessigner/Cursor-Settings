@@ -73,7 +73,6 @@ enum CursorRenderer {
         let contentPixels = CGFloat(pixels)
         let width = Int((contentPixels + (pads.left + pads.right) * pixelScale).rounded())
         let height = Int((contentPixels * artwork.pointSize.height / artwork.pointSize.width + (pads.top + pads.bottom) * pixelScale).rounded())
-        let pixels = width
         let context = CGContext(
             data: nil,
             width: width,

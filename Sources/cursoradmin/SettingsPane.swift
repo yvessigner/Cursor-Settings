@@ -31,6 +31,11 @@ final class PaneModel: ObservableObject {
     weak var controller: StatusWindowController?
 
     @Published var settings = SettingsStore.load()
+    @Published var presetNames: [String] = PresetStore.names()
+    @Published var presetSelection: String = ""
+    @Published var presetSaving = false
+    @Published var presetNewName = ""
+    @Published var presetMessage: String?
     @Published var running = false
     @Published var verification = "not applied"
     @Published var preview: NSImage?
@@ -323,6 +328,39 @@ final class PaneModel: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    func reloadPresets() {
+        presetNames = PresetStore.names()
+        if !presetNames.contains(presetSelection) { presetSelection = presetNames.first ?? "" }
+    }
+
+    func applySelectedPreset() {
+        guard !presetSelection.isEmpty else { return }
+        if PresetStore.apply(name: presetSelection) {
+            settings = SettingsStore.load()
+            updatePreview()
+            presetMessage = "Applied “\(presetSelection)”"
+        }
+    }
+
+    func deleteSelectedPreset() {
+        guard !presetSelection.isEmpty else { return }
+        _ = try? PresetStore.delete(name: presetSelection)
+        reloadPresets()
+    }
+
+    func savePresetFromPrompt() {
+        let name = presetNewName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        do {
+            try PresetStore.save(name: name)
+            reloadPresets()
+            presetSelection = name
+            presetMessage = "Saved “\(name)”"
+        } catch {
+            presetMessage = "Could not save the preset"
         }
     }
 
@@ -2119,82 +2157,58 @@ struct ShadowSliderRow: View {
 }
 
 /// Presets: pick a saved preset, then Apply or Delete; Save… stores the current settings.
+/// State lives on PaneModel (@Published), because SwiftUI macros such as @State
+/// need the Xcode macro plugin, which the Command Line Tools do not ship.
 struct PresetsSection: View {
     @ObservedObject var model: PaneModel
-    @State private var names: [String] = PresetStore.names()
-    @State private var selection: String = ""
-    @State private var saving = false
-    @State private var newName = ""
-    @State private var message: String?
 
     var body: some View {
         LabeledContent("Preset") {
-            Picker("", selection: $selection) {
-                if names.isEmpty {
+            Picker("", selection: $model.presetSelection) {
+                if model.presetNames.isEmpty {
                     Text("No presets").tag("")
                 }
-                ForEach(names, id: \.self) { name in
+                ForEach(model.presetNames, id: \.self) { name in
                     Text(name).tag(name)
                 }
             }
             .labelsHidden()
             .frame(width: 180)
-            .disabled(names.isEmpty)
+            .disabled(model.presetNames.isEmpty)
         }
         HStack {
-            if let message {
+            if let message = model.presetMessage {
                 Text(message)
                     .font(.callout)
                     .foregroundColor(.secondary)
             }
             Spacer()
             Button {
-                newName = ""
-                saving = true
+                model.presetNewName = ""
+                model.presetSaving = true
             } label: {
                 Label("Save…", systemImage: "plus")
             }
             Button {
-                guard !selection.isEmpty else { return }
-                if PresetStore.apply(name: selection) {
-                    model.settings = SettingsStore.load()
-                    model.updatePreview()
-                    message = "Applied “\(selection)”"
-                }
+                model.applySelectedPreset()
             } label: {
                 Label("Apply", systemImage: "checkmark")
             }
-            .disabled(selection.isEmpty)
+            .disabled(model.presetSelection.isEmpty)
             Button {
-                guard !selection.isEmpty else { return }
-                _ = try? PresetStore.delete(name: selection)
-                reload()
+                model.deleteSelectedPreset()
             } label: {
                 Label("Delete", systemImage: "trash")
             }
-            .disabled(selection.isEmpty)
+            .disabled(model.presetSelection.isEmpty)
         }
-        .onAppear { reload() }
-        .alert("Save preset", isPresented: $saving) {
-            TextField("Name", text: $newName)
+        .onAppear { model.reloadPresets() }
+        .alert("Save preset", isPresented: $model.presetSaving) {
+            TextField("Name", text: $model.presetNewName)
             Button("Save") {
-                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return }
-                do {
-                    try PresetStore.save(name: name)
-                    reload()
-                    selection = name
-                    message = "Saved “\(name)”"
-                } catch {
-                    message = "Could not save the preset"
-                }
+                model.savePresetFromPrompt()
             }
             Button("Cancel", role: .cancel) {}
         }
-    }
-
-    private func reload() {
-        names = PresetStore.names()
-        if !names.contains(selection) { selection = names.first ?? "" }
     }
 }
