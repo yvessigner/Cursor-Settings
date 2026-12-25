@@ -173,6 +173,8 @@ enum CursorRegistrar {
             outline: appearance.outline,
             opacity: appearance.opacity,
             outlineWidth: appearance.outlineWidth,
+            outlineOpacity: appearance.outlineOpacity,
+            mirror: appearance.mirror,
             pointerScale: appearance.scale
         )
     }

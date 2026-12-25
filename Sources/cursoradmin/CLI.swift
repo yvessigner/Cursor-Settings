@@ -189,12 +189,20 @@ enum CLI {
             if LaunchAgent.isRunning() {
                 _ = try? CursorRegistrar.applyCurrentAppearance()
             }
+        case "active":
+            if let name = PresetStore.activeName() {
+                let state = PresetStore.matchesCurrent(name) ? "unmodified" : "modified"
+                print("cursoradmin:activePreset = \"\(name)\"")
+                print("cursoradmin:activePresetState = \(state)")
+            } else {
+                print("cursoradmin:activePreset = none")
+            }
         case "delete", "remove":
             guard !name.isEmpty else { throw CLIError.message("usage: cursoradmin preset delete <name>") }
             guard try PresetStore.delete(name: name) else { throw CLIError.message("no preset named \(name)") }
             print("cursoradmin:presetDeleted = \"\(name)\"")
         default:
-            throw CLIError.message("usage: cursoradmin preset list | save <name> | apply <name> | delete <name>")
+            throw CLIError.message("usage: cursoradmin preset list | save <name> | apply <name> | delete <name> | active")
         }
     }
 
@@ -206,7 +214,7 @@ enum CLI {
 
         let joined = args.joined(separator: " ")
         // "cursoradmin settings sidebarIcons monochrome": a key and a value separated by a space.
-        if !joined.contains("="), args.count >= 2, (normalizeKey(args[0]) == "sidebarIcons" || normalizeKey(args[0]).hasPrefix("shadow") || normalizeKey(args[0]).hasPrefix("cursor.")) {
+        if !joined.contains("="), args.count >= 2, (normalizeKey(args[0]) == "sidebarIcons" || normalizeKey(args[0]) == "mirror" || normalizeKey(args[0]) == "outlineOpacity" || normalizeKey(args[0]).hasPrefix("shadow") || normalizeKey(args[0]).hasPrefix("cursor.")) {
             try writeSetting(key: args[0], value: stripQuotes(args.dropFirst().joined(separator: " ")))
             try printSetting(args[0])
             return
@@ -254,6 +262,10 @@ enum CLI {
             }
         case "opacity":
             print("cursor:opacity = \(settings.opacity)")
+        case "outlineOpacity":
+            print("cursor:outlineOpacity = \(settings.outlineOpacity)")
+        case "mirror":
+            print("cursor:mirror = \(settings.mirror ? "yes" : "no")")
         case "scale":
             print("cursor:scale = \(settings.scale)")
         case "shape":
@@ -387,6 +399,22 @@ enum CLI {
                 }
                 settings.scale = (scale * 100).rounded() / 100
             }
+        case "mirror":
+            if follow || ["no", "false", "0", "off"].contains(lowered) {
+                settings.mirror = false
+            } else if ["yes", "true", "1", "on"].contains(lowered) {
+                settings.mirror = true
+            } else {
+                throw CLIError.message("mirror expects yes or no")
+            }
+        case "outlineOpacity":
+            if follow {
+                settings.outlineOpacity = 1
+            } else if let opacity = Double(value), opacity >= 0, opacity <= 1 {
+                settings.outlineOpacity = opacity
+            } else {
+                throw CLIError.message("outlineOpacity expects a number from 0 to 1")
+            }
         case "opacity":
             if follow {
                 settings.opacity = 1
@@ -474,6 +502,8 @@ enum CLI {
             outline: appearance.outline,
             opacity: appearance.opacity,
             outlineWidth: appearance.outlineWidth,
+            outlineOpacity: appearance.outlineOpacity,
+            mirror: appearance.mirror,
             pointerScale: appearance.scale
         )
         let beam = CursorRenderer.render(
@@ -482,6 +512,8 @@ enum CLI {
             outline: appearance.outline,
             opacity: appearance.opacity,
             outlineWidth: appearance.outlineWidth,
+            outlineOpacity: appearance.outlineOpacity,
+            mirror: appearance.mirror,
             pointerScale: appearance.scale
         )
         let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -541,7 +573,7 @@ enum CLI {
         cursoradmin settings cursor:fillColor
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
-        cursoradmin preset list | save <name> | apply <name> | delete <name>
+        cursoradmin preset list | save <name> | apply <name> | delete <name> | active
 
         cursoradmin uninstall [--yes] [--keep-app]
 

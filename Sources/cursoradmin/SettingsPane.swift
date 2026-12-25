@@ -36,6 +36,9 @@ final class PaneModel: ObservableObject {
     @Published var presetSaving = false
     @Published var presetNewName = ""
     @Published var presetMessage: String?
+    @Published var presetRenaming = false
+    @Published var presetRenameText = ""
+    @Published var activePreset: String? = PresetStore.activeName()
     @Published var running = false
     @Published var verification = "not applied"
     @Published var preview: NSImage?
@@ -259,6 +262,8 @@ final class PaneModel: ObservableObject {
             outline: appearance.outline,
             opacity: appearance.opacity,
             outlineWidth: appearance.outlineWidth,
+            outlineOpacity: appearance.outlineOpacity,
+            mirror: appearance.mirror,
             pointerScale: appearance.scale
         )
         if rendered.images.count > 1 {
@@ -333,6 +338,7 @@ final class PaneModel: ObservableObject {
 
     func reloadPresets() {
         presetNames = PresetStore.names()
+        activePreset = PresetStore.activeName()
         if !presetNames.contains(presetSelection) { presetSelection = presetNames.first ?? "" }
     }
 
@@ -341,6 +347,7 @@ final class PaneModel: ObservableObject {
         if PresetStore.apply(name: presetSelection) {
             settings = SettingsStore.load()
             updatePreview()
+            reloadPresets()
             presetMessage = "Applied “\(presetSelection)”"
         }
     }
@@ -351,6 +358,59 @@ final class PaneModel: ObservableObject {
         reloadPresets()
     }
 
+    /// True when an active preset exists and the current settings differ from it.
+    var activePresetModified: Bool {
+        guard let name = activePreset else { return false }
+        _ = settings
+        return !PresetStore.matchesCurrent(name)
+    }
+
+    func saveActivePreset() {
+        guard let name = activePreset else {
+            presetNewName = ""
+            presetSaving = true
+            return
+        }
+        do {
+            try PresetStore.save(name: name)
+            reloadPresets()
+            presetMessage = "Saved “\(name)”"
+        } catch {
+            presetMessage = "Could not save the preset"
+        }
+    }
+
+    func revertActivePreset() {
+        guard let name = activePreset else { return }
+        if PresetStore.apply(name: name) {
+            settings = SettingsStore.load()
+            updatePreview()
+            reloadPresets()
+            presetMessage = "Reverted to “\(name)”"
+        }
+    }
+
+    func beginRenamePreset() {
+        guard !presetSelection.isEmpty else { return }
+        presetRenameText = presetSelection
+        presetRenaming = true
+    }
+
+    func renameSelectedPreset() {
+        let old = presetSelection
+        let new = presetRenameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !old.isEmpty, !new.isEmpty else { return }
+        do {
+            if try PresetStore.rename(from: old, to: new) {
+                reloadPresets()
+                presetSelection = new
+                presetMessage = "Renamed to “\(new)”"
+            }
+        } catch {
+            presetMessage = "Could not rename the preset"
+        }
+    }
+
     func savePresetFromPrompt() {
         let name = presetNewName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
@@ -358,6 +418,7 @@ final class PaneModel: ObservableObject {
             try PresetStore.save(name: name)
             reloadPresets()
             presetSelection = name
+            activePreset = PresetStore.activeName()
             presetMessage = "Saved “\(name)”"
         } catch {
             presetMessage = "Could not save the preset"
@@ -520,7 +581,7 @@ extension PaneModel {
 // MARK: - Sidebar items
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
-    case pointer, colors, status, advanced, about
+    case pointer, colors, presets, status, advanced, about
 
     var id: String { rawValue }
 
@@ -528,6 +589,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .pointer: return "Pointer"
         case .colors: return "Colors"
+        case .presets: return "Presets"
         case .status: return "Status"
         case .advanced: return "Advanced"
         case .about: return "About"
@@ -538,6 +600,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .pointer: return "cursorarrow"
         case .colors: return "paintpalette"
+        case .presets: return "bookmark"
         case .status: return "waveform.path.ecg"
         case .advanced: return "slider.horizontal.3"
         case .about: return "info.circle"
@@ -548,6 +611,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .pointer: return .blue
         case .colors: return .orange
+        case .presets: return .indigo
         case .status: return .green
         case .advanced: return .purple
         case .about: return .gray
@@ -559,6 +623,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .pointer: return ["shape", "pointer size", "scale", "triangle", "dot", "svg"]
         case .colors: return ["outline", "fill", "outline width", "opacity", "follow system settings", "reset colors"]
+        case .presets: return ["preset", "presets", "save", "apply", "rename", "revert"]
         case .status: return ["service", "running", "stopped", "start", "stop", "re-register", "verification", "log", "login items"]
         case .advanced: return ["redraw", "forcerefresh", "customized", "full disk access"]
         case .about: return ["version", "build", "sdk", "repo", "uninstall"]
@@ -1090,7 +1155,7 @@ struct SettingsPane: View {
     /// then Advanced and About. The search filters the items.
     private var sidebarGroups: [[SidebarItem]] {
         let visible = visibleItems
-        return [[SidebarItem.pointer, .colors], [.status], [.advanced, .about]]
+        return [[SidebarItem.pointer, .colors, .presets], [.status], [.advanced, .about]]
             .map { group in group.filter { visible.contains($0) } }
             .filter { !$0.isEmpty }
     }
@@ -1128,6 +1193,7 @@ struct SettingsPane: View {
             switch navigation.selection {
             case .pointer: pointerPane
             case .colors: colorsPane
+            case .presets: presetsPane
             case .status: StatusPane(model: model)
             case .advanced: advancedPane
             case .about: aboutPane
@@ -1173,9 +1239,19 @@ struct SettingsPane: View {
         Form {
             PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
+                ActivePresetRow(model: model)
+            }
+            Section {
                 LabeledContent("Shape") {
                     ShapePopup(model: model)
                         .frame(width: 150)
+                }
+                Toggle(isOn: Binding(
+                    get: { model.settings.mirror },
+                    set: { value in model.update { $0.mirror = value } }
+                )) {
+                    Text("Mirror")
+                    Text("Left-handed variant: flip every cursor horizontally. The shadow still falls to the right and down.")
                 }
                 if let preview = model.preview {
                     let side = 36 * CGFloat(0.5 + 0.5 * AppSettings.clampScale(model.settings.scale))
@@ -1292,11 +1368,20 @@ struct SettingsPane: View {
                     }
                 }
             }
-            Section("Presets") {
+        }
+        .formStyle(.grouped)
+        .modifier(PresetSaveAlert(model: model))
+    }
+
+    private var presetsPane: some View {
+        Form {
+            PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
+            Section("Saved presets") {
                 PresetsSection(model: model)
             }
         }
         .formStyle(.grouped)
+        .onAppear { model.reloadPresets() }
     }
 
     private var colorsPane: some View {
@@ -1304,12 +1389,14 @@ struct SettingsPane: View {
             PaneHero(item: navigation.selection, monochrome: model.settings.monochromeSidebarIcons)
             Section {
                 LabeledContent("Pointer outline color") {
-                    ColorWell(color: outlineBinding, enabled: !model.settings.followSystemColors)
-                        .frame(width: 44, height: 24)
+                    ColorPicker("", selection: outlinePickerBinding, supportsOpacity: true)
+                        .labelsHidden()
+                        .disabled(model.settings.followSystemColors)
                 }
                 LabeledContent("Pointer fill color") {
-                    ColorWell(color: fillBinding, enabled: !model.settings.followSystemColors)
-                        .frame(width: 44, height: 24)
+                    ColorPicker("", selection: fillPickerBinding, supportsOpacity: true)
+                        .labelsHidden()
+                        .disabled(model.settings.followSystemColors)
                 }
                 LabeledContent("Outline width") {
                     HStack(spacing: 8) {
@@ -1348,40 +1435,6 @@ struct SettingsPane: View {
                         .labelsHidden()
                     }
                 }
-                LabeledContent("Opacity") {
-                    HStack(spacing: 8) {
-                        Slider(value: Binding(
-                            get: { model.settings.opacity },
-                            set: { value in
-                                let opacity = (value * 100).rounded() / 100
-                                model.update { $0.opacity = opacity }
-                            }
-                        ), in: 0...1)
-                        .frame(width: 200)
-                        NumericEntry(
-                            value: (model.settings.opacity * 100).rounded(),
-                            suffix: " %",
-                            decimals: 0,
-                            placeholder: nil,
-                            onCommit: { typed in
-                                guard let typed else { return }
-                                let percent = min(100, max(0, typed.rounded()))
-                                model.update { $0.opacity = percent / 100 }
-                            },
-                            onNudge: { direction, big in
-                                let step: Double = big ? 10 : 1
-                                let percent = min(100, max(0, (model.settings.opacity * 100).rounded() + Double(direction) * step))
-                                model.update { $0.opacity = percent / 100 }
-                            }
-                        )
-                        .frame(width: 66, height: 22)
-                        Stepper("", value: Binding(
-                            get: { (model.settings.opacity * 100).rounded() },
-                            set: { value in model.update { $0.opacity = min(100, max(0, value)) / 100 } }
-                        ), in: 0...100, step: 1)
-                        .labelsHidden()
-                    }
-                }
                 Toggle(isOn: Binding(
                     get: { model.settings.followSystemColors },
                     set: { value in model.update { $0.followSystemColors = value } }
@@ -1397,6 +1450,7 @@ struct SettingsPane: View {
                             $0.fillColor = nil
                             $0.outlineColor = nil
                             $0.outlineWidth = nil
+                            $0.outlineOpacity = 1
                         }
                     }
                 }
@@ -1473,24 +1527,40 @@ struct SettingsPane: View {
         .formStyle(.grouped)
     }
 
-    private var fillBinding: Binding<NSColor> {
+    private var fillPickerBinding: Binding<Color> {
         Binding(
-            get: { PaneColors.nsColor(AppearanceResolver.resolve(settings: model.settings).fill) },
-            set: { color in
-                guard !model.settings.followSystemColors,
-                      let hex = PaneColors.hexString(for: color), let rgba = RGBAColor.parse(hex) else { return }
-                model.update { $0.fillColor = rgba }
+            get: {
+                let c = AppearanceResolver.resolve(settings: model.settings).fill
+                return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: model.settings.opacity)
+            },
+            set: { newColor in
+                guard !model.settings.followSystemColors else { return }
+                let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? .black
+                let c = RGBAColor(red: Double(ns.redComponent), green: Double(ns.greenComponent), blue: Double(ns.blueComponent), alpha: 1)
+                let alpha = (Double(ns.alphaComponent) * 100).rounded() / 100
+                model.update {
+                    $0.fillColor = c
+                    $0.opacity = min(1, max(0, alpha))
+                }
             }
         )
     }
 
-    private var outlineBinding: Binding<NSColor> {
+    private var outlinePickerBinding: Binding<Color> {
         Binding(
-            get: { PaneColors.nsColor(AppearanceResolver.resolve(settings: model.settings).outline) },
-            set: { color in
-                guard !model.settings.followSystemColors,
-                      let hex = PaneColors.hexString(for: color), let rgba = RGBAColor.parse(hex) else { return }
-                model.update { $0.outlineColor = rgba }
+            get: {
+                let c = AppearanceResolver.resolve(settings: model.settings).outline
+                return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: model.settings.outlineOpacity)
+            },
+            set: { newColor in
+                guard !model.settings.followSystemColors else { return }
+                let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? .white
+                let c = RGBAColor(red: Double(ns.redComponent), green: Double(ns.greenComponent), blue: Double(ns.blueComponent), alpha: 1)
+                let alpha = (Double(ns.alphaComponent) * 100).rounded() / 100
+                model.update {
+                    $0.outlineColor = c
+                    $0.outlineOpacity = min(1, max(0, alpha))
+                }
             }
         )
     }
@@ -1508,6 +1578,7 @@ struct PaneHero: View {
         switch item {
         case .pointer: return "Pointer shape and size."
         case .colors: return "Pointer outline and fill colors, outline width and opacity."
+        case .presets: return "Saved sets of settings: save, apply, rename or delete them."
         case .status: return "Background service status, recent activity and the log."
         case .advanced: return "Redraw and System Settings color options."
         case .about: return "Version, build and uninstall."
@@ -2156,25 +2227,36 @@ struct ShadowSliderRow: View {
     }
 }
 
-/// Presets: pick a saved preset, then Apply or Delete; Save… stores the current settings.
-/// State lives on PaneModel (@Published), because SwiftUI macros such as @State
-/// need the Xcode macro plugin, which the Command Line Tools do not ship.
+/// Presets pane: list of saved presets, then Save…, Apply, Rename and Delete.
+/// State lives on PaneModel (@Published); no SwiftUI macros (Command Line Tools).
 struct PresetsSection: View {
     @ObservedObject var model: PaneModel
 
     var body: some View {
-        LabeledContent("Preset") {
-            Picker("", selection: $model.presetSelection) {
-                if model.presetNames.isEmpty {
-                    Text("No presets").tag("")
+        if model.presetNames.isEmpty {
+            Text("No presets")
+                .foregroundColor(.secondary)
+        }
+        ForEach(model.presetNames, id: \.self) { name in
+            Button {
+                model.presetSelection = name
+            } label: {
+                HStack {
+                    Text(name)
+                    if model.activePreset == name {
+                        Text("Active")
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if model.presetSelection == name {
+                        Image(systemName: "checkmark")
+                            .foregroundColor(.accentColor)
+                    }
                 }
-                ForEach(model.presetNames, id: \.self) { name in
-                    Text(name).tag(name)
-                }
+                .contentShape(Rectangle())
             }
-            .labelsHidden()
-            .frame(width: 180)
-            .disabled(model.presetNames.isEmpty)
+            .buttonStyle(.plain)
         }
         HStack {
             if let message = model.presetMessage {
@@ -2195,6 +2277,10 @@ struct PresetsSection: View {
                 Label("Apply", systemImage: "checkmark")
             }
             .disabled(model.presetSelection.isEmpty)
+            Button("Rename…") {
+                model.beginRenamePreset()
+            }
+            .disabled(model.presetSelection.isEmpty)
             Button {
                 model.deleteSelectedPreset()
             } label: {
@@ -2203,12 +2289,57 @@ struct PresetsSection: View {
             .disabled(model.presetSelection.isEmpty)
         }
         .onAppear { model.reloadPresets() }
-        .alert("Save preset", isPresented: $model.presetSaving) {
+        .modifier(PresetSaveAlert(model: model))
+        .alert("Rename preset", isPresented: $model.presetRenaming) {
+            TextField("Name", text: $model.presetRenameText)
+            Button("Rename") {
+                model.renameSelectedPreset()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// Save As… name prompt, shared by the Presets pane and the Pointer pane.
+struct PresetSaveAlert: ViewModifier {
+    @ObservedObject var model: PaneModel
+
+    func body(content: Content) -> some View {
+        content.alert("Save preset", isPresented: $model.presetSaving) {
             TextField("Name", text: $model.presetNewName)
             Button("Save") {
                 model.savePresetFromPrompt()
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
+
+/// Pointer pane: the active preset, a status dot, and Save / Revert.
+struct ActivePresetRow: View {
+    @ObservedObject var model: PaneModel
+
+    var body: some View {
+        LabeledContent("Active preset") {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(model.activePresetModified ? Color(nsColor: .systemOrange) : Color.secondary)
+                    .frame(width: 8, height: 8)
+                Text(model.activePreset ?? "None")
+                if model.activePresetModified {
+                    Text("Modified")
+                        .foregroundColor(Color(nsColor: .systemOrange))
+                }
+                Button("Save") {
+                    model.saveActivePreset()
+                }
+                .disabled(model.activePreset != nil && !model.activePresetModified)
+                Button("Revert") {
+                    model.revertActivePreset()
+                }
+                .disabled(!model.activePresetModified)
+            }
+        }
+        .onAppear { model.reloadPresets() }
     }
 }

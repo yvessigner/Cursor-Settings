@@ -43,6 +43,8 @@ enum PresetStore {
         if let c = s.outlineColor { d["outlineColor"] = c.hexString }
         if let w = s.outlineWidth { d["outlineWidth"] = w }
         if let c = s.shadowColor { d["shadowColor"] = c.hexString }
+        if abs(s.outlineOpacity - 1) >= 0.0005 { d["outlineOpacity"] = s.outlineOpacity }
+        if s.mirror { d["mirror"] = true }
         return d
     }
 
@@ -65,6 +67,8 @@ enum PresetStore {
         if let v = (d["shadowOffsetX"] as? NSNumber)?.doubleValue { s.shadowOffsetX = min(2, max(-2, v)) }
         if let v = (d["shadowOffsetY"] as? NSNumber)?.doubleValue { s.shadowOffsetY = min(2, max(-2, v)) }
         if let v = d["shadowColor"] as? String { s.shadowColor = RGBAColor.parse(v) }
+        if let v = (d["outlineOpacity"] as? NSNumber)?.doubleValue { s.outlineOpacity = min(1, max(0, v)) }
+        if let v = d["mirror"] as? Bool { s.mirror = v }
         return s
     }
 
@@ -74,12 +78,14 @@ enum PresetStore {
         var all = loadAll()
         all[trimmed] = snapshot(SettingsStore.load())
         try writeAll(all)
+        setActive(trimmed)
     }
 
     /// Applies a preset to the saved settings. Returns false if there is no such preset.
     static func apply(name: String) -> Bool {
         guard let d = loadAll()[name] else { return false }
         SettingsStore.save(settings(from: d))
+        setActive(name)
         return true
     }
 
@@ -87,6 +93,49 @@ enum PresetStore {
         var all = loadAll()
         guard all.removeValue(forKey: name) != nil else { return false }
         try writeAll(all)
+        if activeName() == name { setActive(nil) }
         return true
+    }
+
+    static func rename(from old: String, to new: String) throws -> Bool {
+        let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw CLIError.message("preset name is empty") }
+        var all = loadAll()
+        guard let d = all[old] else { return false }
+        if trimmed != old {
+            all.removeValue(forKey: old)
+            all[trimmed] = d
+            try writeAll(all)
+            if activeName() == old { setActive(trimmed) }
+        }
+        return true
+    }
+
+    // MARK: Active preset
+
+    /// Name of the preset last applied or saved, stored as "activePreset" in the settings domain.
+    static func activeName() -> String? {
+        let defaults = UserDefaults(suiteName: AppSettings.suiteName) ?? .standard
+        guard let name = defaults.string(forKey: "activePreset"), !name.isEmpty, loadAll()[name] != nil else { return nil }
+        return name
+    }
+
+    static func setActive(_ name: String?) {
+        let defaults = UserDefaults(suiteName: AppSettings.suiteName) ?? .standard
+        if let name, !name.isEmpty {
+            defaults.set(name, forKey: "activePreset")
+        } else {
+            defaults.removeObject(forKey: "activePreset")
+        }
+    }
+
+    /// True when the current settings equal the named preset, compared through the preset snapshot.
+    static func matchesCurrent(_ name: String) -> Bool {
+        guard let d = loadAll()[name] else { return false }
+        return canonical(snapshot(settings(from: d))) == canonical(snapshot(SettingsStore.load()))
+    }
+
+    private static func canonical(_ d: [String: Any]) -> Data? {
+        try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])
     }
 }

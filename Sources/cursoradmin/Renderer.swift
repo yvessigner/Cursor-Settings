@@ -18,6 +18,8 @@ enum CursorRenderer {
         outline: RGBAColor,
         opacity: Double,
         outlineWidth: Double?,
+        outlineOpacity: Double = 1,
+        mirror: Bool = false,
         pointerScale: Double = 1,
         shadow: CursorShadow = CursorShadow.current()
     ) -> RenderedCursor {
@@ -35,6 +37,8 @@ enum CursorRenderer {
                 outline: outline,
                 opacity: opacity,
                 outlineWidth: outlineWidth,
+                outlineOpacity: outlineOpacity,
+                mirror: mirror,
                 shadow: shadow,
                 pads: pads,
                 pixelScale: CGFloat(scale)
@@ -45,7 +49,10 @@ enum CursorRenderer {
                 width: (artwork.pointSize.width + pads.left + pads.right) * factor,
                 height: (artwork.pointSize.height + pads.top + pads.bottom) * factor
             ),
-            hotspot: CGPoint(x: (artwork.hotspot.x + pads.left) * factor, y: (artwork.hotspot.y + pads.top) * factor),
+            hotspot: CGPoint(
+                x: ((mirror ? artwork.pointSize.width - artwork.hotspot.x : artwork.hotspot.x) + pads.left) * factor,
+                y: (artwork.hotspot.y + pads.top) * factor
+            ),
             images: images
         )
     }
@@ -65,6 +72,8 @@ enum CursorRenderer {
         outline: RGBAColor,
         opacity: Double,
         outlineWidth: Double?,
+        outlineOpacity: Double = 1,
+        mirror: Bool = false,
         shadow: CursorShadow = CursorShadow(enabled: false),
         pads: (left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0, 0),
         pixelScale: CGFloat = 1
@@ -92,6 +101,12 @@ enum CursorRenderer {
         context.translateBy(x: pads.left * pixelScale, y: CGFloat(height) - pads.top * pixelScale)
         context.scaleBy(x: scale, y: -scale)
 
+        // Mirror: flip the artwork paths horizontally in user space. The shadow is
+        // drawn afterwards from these paths, so it still falls right and down.
+        var flip = CGAffineTransform(translationX: artwork.viewBox.width, y: 0).scaledBy(x: -1, y: 1)
+        let fillPath: CGPath = mirror ? (artwork.fill.copy(using: &flip) ?? artwork.fill) : artwork.fill
+        let outlinePath: CGPath = mirror ? (artwork.outline.copy(using: &flip) ?? artwork.outline) : artwork.outline
+
         if shadow.enabled && shadow.opacity > 0 {
             context.saveGState()
             // Draw the silhouette once with a shadow, then draw the real cursor on top.
@@ -110,19 +125,19 @@ enum CursorRenderer {
             // space, so it is shifted by the same amount.
             context.beginTransparencyLayer(auxiliaryInfo: nil)
             context.setFillColor(CGColor(gray: 0, alpha: 1))
-            context.addPath(artwork.fill)
+            context.addPath(fillPath)
             context.fillPath()
-            context.addPath(artwork.outline)
+            context.addPath(outlinePath)
             context.fillPath(using: .evenOdd)
             if let outlineWidth, outlineWidth > 0 {
                 context.setStrokeColor(CGColor(gray: 0, alpha: 1))
                 context.setLineWidth(CGFloat(outlineWidth) * (artwork.viewBox.width / artwork.pointSize.width))
-                context.addPath(artwork.fill)
+                context.addPath(fillPath)
                 context.strokePath()
             } else if artwork.strokeOutline {
                 context.setStrokeColor(CGColor(gray: 0, alpha: 1))
                 context.setLineWidth(1.2 * (artwork.viewBox.width / artwork.pointSize.width))
-                context.addPath(artwork.fill)
+                context.addPath(fillPath)
                 context.strokePath()
             }
             context.endTransparencyLayer()
@@ -130,10 +145,10 @@ enum CursorRenderer {
         }
 
         let fillColor = fill.cgColor(opacity: opacity)
-        let outlineColor = outline.cgColor(opacity: opacity)
+        let outlineColor = outline.cgColor(opacity: opacity * min(1, max(0, outlineOpacity)))
 
         context.setFillColor(fillColor)
-        context.addPath(artwork.fill)
+        context.addPath(fillPath)
         context.fillPath()
 
         if artwork.strokeOutline && !(outlineWidth != nil && outlineWidth! > 0) {
@@ -144,7 +159,7 @@ enum CursorRenderer {
             context.setLineWidth(svgStroke)
             context.setLineJoin(.round)
             context.setLineCap(.round)
-            context.addPath(artwork.fill)
+            context.addPath(fillPath)
             context.strokePath()
         } else if let outlineWidth, outlineWidth > 0 {
             // outlineWidth is in points of the 24 pt box.
@@ -153,11 +168,11 @@ enum CursorRenderer {
             context.setLineWidth(svgStroke)
             context.setLineJoin(.round)
             context.setLineCap(.round)
-            context.addPath(artwork.fill)
+            context.addPath(fillPath)
             context.strokePath()
         } else {
             context.setFillColor(outlineColor)
-            context.addPath(artwork.outline)
+            context.addPath(outlinePath)
             context.fillPath(using: .evenOdd)
         }
 

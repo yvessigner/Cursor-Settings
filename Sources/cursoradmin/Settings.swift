@@ -187,6 +187,10 @@ struct AppSettings: Equatable {
     var shadowOffsetY: Double
     /// Shadow color; nil means black.
     var shadowColor: RGBAColor?
+    /// Outline opacity, 0...1, multiplied with the pointer opacity.
+    var outlineOpacity: Double
+    /// Left-handed variant: mirror every rendered cursor horizontally. The shadow still falls right and down.
+    var mirror: Bool
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -205,7 +209,9 @@ struct AppSettings: Equatable {
         shadowBlur: 0.6,
         shadowOffsetX: 0.2,
         shadowOffsetY: 0.4,
-        shadowColor: nil
+        shadowColor: nil,
+        outlineOpacity: 1,
+        mirror: false
     )
 
     static let defaultShadowOpacity = 0.42
@@ -237,7 +243,9 @@ struct AppSettings: Equatable {
         "shadowBlur",
         "shadowOffsetX",
         "shadowOffsetY",
-        "shadowColor"
+        "shadowColor",
+        "outlineOpacity",
+        "mirror"
     ] + CursorType.all.map { "cursor." + $0.id }
 
     var monochromeSidebarIcons: Bool { sidebarIcons == "monochrome" }
@@ -332,6 +340,12 @@ enum SettingsStore {
         if let hex = defaults.string(forKey: "shadowColor") {
             settings.shadowColor = RGBAColor.parse(hex)
         }
+        if defaults.object(forKey: "outlineOpacity") != nil {
+            settings.outlineOpacity = min(1, max(0, defaults.double(forKey: "outlineOpacity")))
+        }
+        if defaults.object(forKey: "mirror") != nil {
+            settings.mirror = defaults.bool(forKey: "mirror")
+        }
         return settings
     }
 
@@ -386,6 +400,16 @@ enum SettingsStore {
         } else {
             defaults.removeObject(forKey: "shadowColor")
         }
+        if abs(settings.outlineOpacity - 1) < 0.0005 {
+            defaults.removeObject(forKey: "outlineOpacity")
+        } else {
+            defaults.set(min(1, max(0, settings.outlineOpacity)), forKey: "outlineOpacity")
+        }
+        if settings.mirror {
+            defaults.set(true, forKey: "mirror")
+        } else {
+            defaults.removeObject(forKey: "mirror")
+        }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)
         DistributedNotificationCenter.default().postNotificationName(
@@ -410,6 +434,9 @@ struct ResolvedAppearance {
     var fillSource: String
     var outlineSource: String
     var opacity: Double
+    var outlineOpacity: Double
+    /// Mirror every rendered cursor horizontally (left-handed variant).
+    var mirror: Bool
     var outlineWidth: Double?
     /// Pointer size multiplier from settings (1.0 to 4.0).
     var scale: Double
@@ -459,6 +486,8 @@ enum AppearanceResolver {
             fillSource: fillSource,
             outlineSource: outlineSource,
             opacity: settings.opacity,
+            outlineOpacity: settings.outlineOpacity,
+            mirror: settings.mirror,
             outlineWidth: settings.outlineWidth,
             scale: AppSettings.clampScale(settings.scale),
             system: system

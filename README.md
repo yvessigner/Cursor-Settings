@@ -18,7 +18,8 @@ Artwork is from the Magnes project (`cursoroutline.svg` and `IBeam.svg`), used h
 - **Drop shadow** baked into the cursor images: on by default, black, opacity 42 %, blur 0.6 pt (Gaussian sigma), offset 0.2 pt right and 0.4 pt down, and a shadow color (black by default). It scales with the pointer size. All of it can be changed in the app and with the CLI.
 - **System Settings–style app**: a sidebar with search and the panes **Pointer**, **Colors**, **Status** and **Advanced**, plus **About**. Status shows the service state, verification, recent activity, the log, and a **Re-register** button when needed.
 - **Background LaunchAgent** that applies the cursors, checks them by reading them back, and re-registers itself automatically after a rebuild.
-- **Presets**: save the current settings under a name, then apply, list or delete them, in the app and with the CLI.
+- **Mirror**: a left-handed variant (`mirror`, yes or no, default no) that flips every rendered cursor horizontally, including the triangle, the classic arrow and overridden cursor types, and mirrors the hotspot. The shadow still falls to the right and down, like the system.
+- **Presets**: save the current settings under a name, then apply, list, rename or delete them, in the app and with the CLI. The app remembers the active preset and shows whether the current settings still match it.
 - **Disk image install** and a **clean uninstall**.
 - **`cursoradmin` CLI** with serveradmin-style commands.
 
@@ -50,8 +51,9 @@ If macOS blocks the app, open System Settings > Privacy & Security and choose Op
 
 The window is titled "cursoradmin" and quits when closed, while the background service keeps running. The sidebar lists Pointer, Colors, Status, Advanced and About, with a search field at the top.
 
-- **Pointer**: the Shape popup (Triangle, Dot, Classic arrow, Custom SVG…) with a preview, the **Pointer size** slider with a numeric field and stepper, a **Shadow** section (Shadow toggle, sliders for Blur, Offset X and Offset Y (down), each with a numeric field and stepper, a Shadow color picker whose opacity slider sets the shadow opacity, and **Reset shadow**; the sliders and the picker are disabled while Shadow is off), and the **Cursors** section with one popup per cursor type.
-- **Colors**: **Pointer outline color** and **Pointer fill color**, outline width and opacity, **Follow System Settings colors**, and **Reset Colors**.
+- **Pointer**: the Shape popup (Triangle, Dot, Classic arrow, Custom SVG…) with a preview, the **Pointer size** slider with a numeric field and stepper, a **Mirror** toggle (left-handed variant), a **Shadow** section (Shadow toggle, sliders for Blur, Offset X and Offset Y (down), each with a numeric field and stepper, a Shadow color picker whose opacity slider sets the shadow opacity, and **Reset shadow**; the sliders and the picker are disabled while Shadow is off), and the **Cursors** section with one popup per cursor type. Above Shape, an **Active preset** row shows the active preset (or None) with a grey dot when the settings match it, or an orange dot and **Modified** when they differ; **Save** overwrites the active preset (or opens Save As… when there is none) and **Revert** applies it again, and both are disabled while it is unmodified.
+- **Colors**: **Pointer outline color** and **Pointer fill color** pickers with opacity, outline width, **Follow System Settings colors**, and **Reset Colors**. The fill picker's opacity sets `opacity`; the outline picker's opacity sets `outlineOpacity` (0 to 1, default 1). The pickers are disabled while following the System Settings colors.
+- **Presets**: the list of saved presets, with **Save…**, **Apply**, **Rename…** and **Delete**.
 - **Status**: service state, verification, recent activity and the log.
 - **Advanced**: the redraw toggle (`forceRefresh`), the customized-flag override toggle (`overrideCustomizedFlag`), and, when it applies, the Full Disk Access note.
 - **Uninstall cursoradmin…** at the bottom.
@@ -70,7 +72,7 @@ cursoradmin settings <key> [value]
 cursoradmin preview
 cursoradmin reregister
 cursoradmin uninstall [--yes] [--keep-app]
-cursoradmin preset list | save <name> | apply <name> | delete <name>
+cursoradmin preset list | save <name> | apply <name> | delete <name> | active
 cursoradmin help
 ```
 
@@ -82,6 +84,8 @@ Settings keys, written as `cursoradmin settings cursor:<key> = <value>` (or `cur
 - `fillColor`, `outlineColor`: `#RRGGBB`, `#RRGGBBAA`, or `system`
 - `outlineWidth`: points, or `artwork`
 - `opacity`: `0` to `1`
+- `outlineOpacity`: `0` to `1` (default `1`)
+- `mirror`: `yes` or `no` (default `no`)
 - `shape`: `triangle` (default), `dot`, `classic`, or an absolute path to an SVG file
 - `scale`: pointer size `1.0` to `4.0` (default `1.0`)
 - `cursor.<type>`: per-type assignment for `arrow`, `hand`, `ibeam`, `openhand`, `closedhand`, `crosshair`: `system`, `triangle`, `classic`, `dot` (arrow), `beam` (I-beam), `default`, or an SVG path
