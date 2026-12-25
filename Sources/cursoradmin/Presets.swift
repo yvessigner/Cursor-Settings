@@ -115,13 +115,13 @@ enum PresetStore {
 
     /// Name of the preset last applied or saved, stored as "activePreset" in the settings domain.
     static func activeName() -> String? {
-        let defaults = UserDefaults(suiteName: AppSettings.suiteName) ?? .standard
+        let defaults = UserDefaults(suiteName: SettingsStore.suiteName) ?? .standard
         guard let name = defaults.string(forKey: "activePreset"), !name.isEmpty, loadAll()[name] != nil else { return nil }
         return name
     }
 
     static func setActive(_ name: String?) {
-        let defaults = UserDefaults(suiteName: AppSettings.suiteName) ?? .standard
+        let defaults = UserDefaults(suiteName: SettingsStore.suiteName) ?? .standard
         if let name, !name.isEmpty {
             defaults.set(name, forKey: "activePreset")
         } else {
