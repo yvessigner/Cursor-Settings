@@ -11,13 +11,14 @@ Artwork is from the Magnes project (`cursoroutline.svg` and `IBeam.svg`), used h
 
 - **Triangle pointer** registered for the arrow (`com.apple.coregraphics.Arrow` and `ArrowS`).
 - **Shapes** for the arrow: Triangle, Dot, Classic arrow, or a custom SVG file.
-- **Per-cursor-type assignments** in a **Cursors** section: Arrow, Pointing hand, I-beam, Open hand, Closed hand and Crosshair. Each can be System default, Triangle, Classic arrow or a custom SVG; Arrow can also be Dot, and I-beam can be the I-beam artwork. Defaults: Arrow and Pointing hand are Triangle, I-beam keeps the I-beam artwork, the others are System default.
+- **Per-cursor-type assignments** in a **Cursors** section: Arrow, Pointing hand, I-beam, Open hand, Closed hand, Crosshair, Not allowed, Drag copy, Drag link, Contextual menu, Disappearing item, Busy, Help, and Resize left, right, up, down, left/right and up/down. Each can be System default, Triangle, Classic arrow or a custom SVG; Arrow can also be Dot, and I-beam can be the I-beam artwork. Defaults: Arrow and Pointing hand are Triangle, I-beam keeps the I-beam artwork, the others are System default.
 - **Colors**: pointer fill and outline colors, or **Follow System Settings colors**.
 - **Opacity** and **outline width**.
 - **Pointer size** (`scale`) from 1.0× to 4.0×.
-- **Drop shadow** baked into the cursor images: on by default, black, opacity 42 %, blur 0.6 pt (Gaussian sigma), offset 0.2 pt right and 0.4 pt down. It scales with the pointer size. All of it can be changed in the app and with the CLI.
+- **Drop shadow** baked into the cursor images: on by default, black, opacity 42 %, blur 0.6 pt (Gaussian sigma), offset 0.2 pt right and 0.4 pt down, and a shadow color (black by default). It scales with the pointer size. All of it can be changed in the app and with the CLI.
 - **System Settings–style app**: a sidebar with search and the panes **Pointer**, **Colors**, **Status** and **Advanced**, plus **About**. Status shows the service state, verification, recent activity, the log, and a **Re-register** button when needed.
 - **Background LaunchAgent** that applies the cursors, checks them by reading them back, and re-registers itself automatically after a rebuild.
+- **Presets**: save the current settings under a name, then apply, list or delete them, in the app and with the CLI.
 - **Disk image install** and a **clean uninstall**.
 - **`cursoradmin` CLI** with serveradmin-style commands.
 
@@ -69,6 +70,7 @@ cursoradmin settings <key> [value]
 cursoradmin preview
 cursoradmin reregister
 cursoradmin uninstall [--yes] [--keep-app]
+cursoradmin preset list | save <name> | apply <name> | delete <name>
 cursoradmin help
 ```
 
@@ -88,6 +90,7 @@ Settings keys, written as `cursoradmin settings cursor:<key> = <value>` (or `cur
 - `shadowBlur`: Gaussian sigma in points, `0` to `3` (default `0.6`)
 - `shadowOffsetX`: points, `-2` to `2`, positive is right (default `0.2`)
 - `shadowOffsetY`: points, `-2` to `2`, positive is down (default `0.4`)
+- `shadowColor`: `#RRGGBB`, or `default` (black)
 - `sidebarIcons`: `colored` or `monochrome`
 - `forceRefresh`: `yes` or `no` (default `yes`), redraw the cursor on screen after each reapply
 - `overrideCustomizedFlag`: `yes` or `no` (default `yes`)

@@ -185,6 +185,8 @@ struct AppSettings: Equatable {
     /// Shadow offset in points: x to the right, y down.
     var shadowOffsetX: Double
     var shadowOffsetY: Double
+    /// Shadow color; nil means black.
+    var shadowColor: RGBAColor?
 
     static let `default` = AppSettings(
         followSystemColors: true,
@@ -202,7 +204,8 @@ struct AppSettings: Equatable {
         shadowOpacity: 0.42,
         shadowBlur: 0.6,
         shadowOffsetX: 0.2,
-        shadowOffsetY: 0.4
+        shadowOffsetY: 0.4,
+        shadowColor: nil
     )
 
     static let defaultShadowOpacity = 0.42
@@ -233,7 +236,8 @@ struct AppSettings: Equatable {
         "shadowOpacity",
         "shadowBlur",
         "shadowOffsetX",
-        "shadowOffsetY"
+        "shadowOffsetY",
+        "shadowColor"
     ] + CursorType.all.map { "cursor." + $0.id }
 
     var monochromeSidebarIcons: Bool { sidebarIcons == "monochrome" }
@@ -325,6 +329,9 @@ enum SettingsStore {
         if defaults.object(forKey: "shadowOffsetY") != nil {
             settings.shadowOffsetY = min(2, max(-2, defaults.double(forKey: "shadowOffsetY")))
         }
+        if let hex = defaults.string(forKey: "shadowColor") {
+            settings.shadowColor = RGBAColor.parse(hex)
+        }
         return settings
     }
 
@@ -374,6 +381,11 @@ enum SettingsStore {
         defaults.set(settings.shadowBlur, forKey: "shadowBlur")
         defaults.set(settings.shadowOffsetX, forKey: "shadowOffsetX")
         defaults.set(settings.shadowOffsetY, forKey: "shadowOffsetY")
+        if let color = settings.shadowColor {
+            defaults.set(color.hexString, forKey: "shadowColor")
+        } else {
+            defaults.removeObject(forKey: "shadowColor")
+        }
         defaults.synchronize()
         NotificationCenter.default.post(name: Notification.Name("local.cursoradmin.settingsDidChange"), object: nil)
         DistributedNotificationCenter.default().postNotificationName(

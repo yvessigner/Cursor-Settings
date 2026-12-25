@@ -78,7 +78,20 @@ struct CursorType {
         CursorType(id: "ibeam", title: "I-beam", names: CursorName.beamNames, defaultAssignment: "beam"),
         CursorType(id: "openhand", title: "Open hand", names: ["com.apple.cursor.12"], defaultAssignment: "system"),
         CursorType(id: "closedhand", title: "Closed hand", names: ["com.apple.cursor.11"], defaultAssignment: "system"),
-        CursorType(id: "crosshair", title: "Crosshair", names: ["com.apple.cursor.7"], defaultAssignment: "system"),
+        CursorType(id: "crosshair", title: "Crosshair", names: ["com.apple.cursor.7", "com.apple.cursor.8"], defaultAssignment: "system"),
+        CursorType(id: "notallowed", title: "Not allowed", names: ["com.apple.cursor.3", "com.apple.coregraphics.NotAllowed"], defaultAssignment: "system"),
+        CursorType(id: "copy", title: "Drag copy", names: ["com.apple.cursor.5", "com.apple.coregraphics.Copy"], defaultAssignment: "system"),
+        CursorType(id: "link", title: "Drag link", names: ["com.apple.cursor.2", "com.apple.coregraphics.Alias"], defaultAssignment: "system"),
+        CursorType(id: "contextualmenu", title: "Contextual menu", names: ["com.apple.cursor.24", "com.apple.coregraphics.ArrowCtx"], defaultAssignment: "system"),
+        CursorType(id: "poof", title: "Disappearing item", names: ["com.apple.cursor.25"], defaultAssignment: "system"),
+        CursorType(id: "busy", title: "Busy", names: ["com.apple.cursor.4", "com.apple.coregraphics.Wait"], defaultAssignment: "system"),
+        CursorType(id: "help", title: "Help", names: ["com.apple.cursor.40"], defaultAssignment: "system"),
+        CursorType(id: "resizeleft", title: "Resize left", names: ["com.apple.cursor.17"], defaultAssignment: "system"),
+        CursorType(id: "resizeright", title: "Resize right", names: ["com.apple.cursor.18"], defaultAssignment: "system"),
+        CursorType(id: "resizeup", title: "Resize up", names: ["com.apple.cursor.21"], defaultAssignment: "system"),
+        CursorType(id: "resizedown", title: "Resize down", names: ["com.apple.cursor.22"], defaultAssignment: "system"),
+        CursorType(id: "resizeleftright", title: "Resize left/right", names: ["com.apple.cursor.19"], defaultAssignment: "system"),
+        CursorType(id: "resizeupdown", title: "Resize up/down", names: ["com.apple.cursor.23"], defaultAssignment: "system"),
     ]
 
     /// Every system name any type can replace.

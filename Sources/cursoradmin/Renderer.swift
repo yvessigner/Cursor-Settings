@@ -103,7 +103,7 @@ enum CursorRenderer {
             context.setShadow(
                 offset: CGSize(width: shadow.offsetX * pixelScale + away, height: -shadow.offsetY * pixelScale),
                 blur: 2 * shadow.sigma * pixelScale,
-                color: CGColor(gray: 0, alpha: CGFloat(shadow.opacity))
+                color: shadow.color.cgColor(opacity: shadow.opacity)
             )
             // Draw the silhouette far outside the bitmap so only its shadow lands
             // inside. Otherwise the opaque black silhouette stays under the cursor
@@ -177,6 +177,8 @@ struct CursorShadow {
     var offsetX: CGFloat = 0.2
     /// Points down.
     var offsetY: CGFloat = 0.4
+    /// Shadow color; opacity still sets the alpha.
+    var color: RGBAColor = .black
 
     static func current() -> CursorShadow {
         let settings = SettingsStore.load()
@@ -185,7 +187,8 @@ struct CursorShadow {
             opacity: settings.shadowOpacity,
             sigma: CGFloat(settings.shadowBlur),
             offsetX: CGFloat(settings.shadowOffsetX),
-            offsetY: CGFloat(settings.shadowOffsetY)
+            offsetY: CGFloat(settings.shadowOffsetY),
+            color: settings.shadowColor ?? .black
         )
     }
 

@@ -74,8 +74,20 @@ enum CursorRegistrar {
 
     static func backupIfNeeded() {
         let url = backupURL()
-        if FileManager.default.fileExists(atPath: url.path) { return }
         var payload: [String: Any] = [:]
+        if FileManager.default.fileExists(atPath: url.path) {
+            // Older backups lack the names of cursor types added later. Add those
+            // names while they still show the system images (before the first apply).
+            payload = NSDictionary(contentsOf: url) as? [String: Any] ?? [:]
+            let missing = CursorType.allNames.filter { payload[$0] == nil }
+            if missing.isEmpty { return }
+            for name in missing {
+                guard let snapshot = copyCursor(name) else { continue }
+                payload[name] = encode(snapshot)
+            }
+            (payload as NSDictionary).write(to: url, atomically: true)
+            return
+        }
         for name in CursorType.allNames {
             guard let snapshot = copyCursor(name) else { continue }
             payload[name] = encode(snapshot)

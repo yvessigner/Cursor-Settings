@@ -30,6 +30,8 @@ enum CLI {
                 printHelp()
             case "preview":
                 try preview()
+            case "preset", "presets":
+                try preset(Array(args.dropFirst()))
             case "icon":
                 try icon(Array(args.dropFirst()))
             default:
@@ -126,6 +128,7 @@ enum CLI {
         print("cursoradmin:shadowBlur = \(settings.shadowBlur)")
         print("cursoradmin:shadowOffsetX = \(settings.shadowOffsetX)")
         print("cursoradmin:shadowOffsetY = \(settings.shadowOffsetY)")
+        print("cursoradmin:shadowColor = \"\((settings.shadowColor ?? .black).hexString)\"")
         print("cursoradmin:systemColorsReadable = \(appearance.system.readable ? "yes" : "no")")
         if let error = appearance.system.readError {
             print("cursoradmin:systemColorsError = \"\(escape(error))\"")
@@ -164,6 +167,34 @@ enum CLI {
             }
             let allOK = checks.allSatisfy(\.verified)
             print("cursoradmin:verification = \"\(allOK ? "PASS" : "FAIL")\"")
+        }
+    }
+
+    private static func preset(_ args: [String]) throws {
+        let action = args.first ?? "list"
+        let name = args.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        switch action {
+        case "list":
+            let names = PresetStore.names()
+            if names.isEmpty { print("cursoradmin:presets = none") }
+            for n in names { print("cursoradmin:preset = \"\(n)\"") }
+        case "save":
+            guard !name.isEmpty else { throw CLIError.message("usage: cursoradmin preset save <name>") }
+            try PresetStore.save(name: name)
+            print("cursoradmin:presetSaved = \"\(name)\"")
+        case "apply":
+            guard !name.isEmpty else { throw CLIError.message("usage: cursoradmin preset apply <name>") }
+            guard PresetStore.apply(name: name) else { throw CLIError.message("no preset named \(name)") }
+            print("cursoradmin:presetApplied = \"\(name)\"")
+            if LaunchAgent.isRunning() {
+                _ = try? CursorRegistrar.applyCurrentAppearance()
+            }
+        case "delete", "remove":
+            guard !name.isEmpty else { throw CLIError.message("usage: cursoradmin preset delete <name>") }
+            guard try PresetStore.delete(name: name) else { throw CLIError.message("no preset named \(name)") }
+            print("cursoradmin:presetDeleted = \"\(name)\"")
+        default:
+            throw CLIError.message("usage: cursoradmin preset list | save <name> | apply <name> | delete <name>")
         }
     }
 
@@ -244,6 +275,8 @@ enum CLI {
             print("cursor:shadowOffsetX = \(settings.shadowOffsetX)")
         case "shadowOffsetY":
             print("cursor:shadowOffsetY = \(settings.shadowOffsetY)")
+        case "shadowColor":
+            print("cursor:shadowColor = \"\((settings.shadowColor ?? .black).hexString)\"")
         default:
             throw CLIError.message("unknown setting \(rawKey)")
         }
@@ -396,6 +429,14 @@ enum CLI {
             } else {
                 throw CLIError.message("shadowOffsetX expects points from -2 to 2 (positive is right)")
             }
+        case "shadowColor":
+            if follow || lowered == "default" || lowered == "black" {
+                settings.shadowColor = nil
+            } else if let color = RGBAColor.parse(value) {
+                settings.shadowColor = color
+            } else {
+                throw CLIError.message("shadowColor expects #RRGGBB or default (black)")
+            }
         case "shadowOffsetY":
             if follow || lowered == "default" {
                 settings.shadowOffsetY = AppSettings.defaultShadowOffsetY
@@ -500,6 +541,7 @@ enum CLI {
         cursoradmin settings cursor:fillColor
         cursoradmin settings cursor:fillColor = "#8e8e8e99"
         cursoradmin help
+        cursoradmin preset list | save <name> | apply <name> | delete <name>
 
         cursoradmin uninstall [--yes] [--keep-app]
 

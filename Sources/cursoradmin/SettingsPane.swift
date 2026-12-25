@@ -1211,6 +1211,21 @@ struct SettingsPane: View {
                 ShadowSliderRow(model: model, title: "Blur", keyPath: \.shadowBlur, range: 0...3, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
                 ShadowSliderRow(model: model, title: "Offset X", keyPath: \.shadowOffsetX, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
                 ShadowSliderRow(model: model, title: "Offset Y (down)", keyPath: \.shadowOffsetY, range: -2...2, step: 0.1, scale: 1, suffix: " pt", decimals: 1)
+                LabeledContent("Shadow color") {
+                    ColorPicker("", selection: Binding(
+                        get: {
+                            let c = model.settings.shadowColor ?? .black
+                            return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: 1)
+                        },
+                        set: { newColor in
+                            let ns = NSColor(newColor).usingColorSpace(.sRGB) ?? .black
+                            let c = RGBAColor(red: Double(ns.redComponent), green: Double(ns.greenComponent), blue: Double(ns.blueComponent), alpha: 1)
+                            model.update { $0.shadowColor = c }
+                        }
+                    ), supportsOpacity: false)
+                    .labelsHidden()
+                }
+                .disabled(!model.settings.shadow)
                 HStack {
                     Spacer()
                     Button("Reset shadow") {
@@ -1220,6 +1235,7 @@ struct SettingsPane: View {
                             $0.shadowBlur = AppSettings.defaultShadowBlur
                             $0.shadowOffsetX = AppSettings.defaultShadowOffsetX
                             $0.shadowOffsetY = AppSettings.defaultShadowOffsetY
+                            $0.shadowColor = nil
                         }
                     }
                 }
@@ -1234,6 +1250,9 @@ struct SettingsPane: View {
                         }
                     }
                 }
+            }
+            Section("Presets") {
+                PresetsSection(model: model)
             }
         }
         .formStyle(.grouped)
@@ -2093,5 +2112,86 @@ struct ShadowSliderRow: View {
             }
         }
         .disabled(!model.settings.shadow)
+    }
+}
+
+/// Presets: pick a saved preset, then Apply or Delete; Save… stores the current settings.
+struct PresetsSection: View {
+    @ObservedObject var model: PaneModel
+    @State private var names: [String] = PresetStore.names()
+    @State private var selection: String = ""
+    @State private var saving = false
+    @State private var newName = ""
+    @State private var message: String?
+
+    var body: some View {
+        LabeledContent("Preset") {
+            Picker("", selection: $selection) {
+                if names.isEmpty {
+                    Text("No presets").tag("")
+                }
+                ForEach(names, id: \.self) { name in
+                    Text(name).tag(name)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 180)
+            .disabled(names.isEmpty)
+        }
+        HStack {
+            if let message {
+                Text(message)
+                    .font(.callout)
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            Button {
+                newName = ""
+                saving = true
+            } label: {
+                Label("Save…", systemImage: "plus")
+            }
+            Button {
+                guard !selection.isEmpty else { return }
+                if PresetStore.apply(name: selection) {
+                    model.settings = SettingsStore.load()
+                    model.updatePreview()
+                    message = "Applied “\(selection)”"
+                }
+            } label: {
+                Label("Apply", systemImage: "checkmark")
+            }
+            .disabled(selection.isEmpty)
+            Button {
+                guard !selection.isEmpty else { return }
+                _ = try? PresetStore.delete(name: selection)
+                reload()
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(selection.isEmpty)
+        }
+        .onAppear { reload() }
+        .alert("Save preset", isPresented: $saving) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                do {
+                    try PresetStore.save(name: name)
+                    reload()
+                    selection = name
+                    message = "Saved “\(name)”"
+                } catch {
+                    message = "Could not save the preset"
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func reload() {
+        names = PresetStore.names()
+        if !names.contains(selection) { selection = names.first ?? "" }
     }
 }
